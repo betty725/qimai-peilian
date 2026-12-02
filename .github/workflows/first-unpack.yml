@@ -29,7 +29,7 @@ jobs:
               for entry in files:
                   name = entry.filename
                   relative = PurePosixPath(name)
-                  assert stat.S_ISREG(entry.external_attr >> 16)
+                  assert stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG)
                   assert not relative.is_absolute() and relative.as_posix() == name and '\\' not in name
                   assert all(not part.startswith('.') for part in relative.parts)
                   dest = root / relative

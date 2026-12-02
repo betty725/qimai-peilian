@@ -6,13 +6,14 @@
   shell.id = 'siteNavShell';
   if (atlasHost) {
     const destinations = [
-      ['./', '今日练习', 'Practice'], ['./?page=journey', '山间旅程', 'Journey'],
-      ['./?page=wardrobe', '伙伴装扮', 'Wardrobe'], ['./?page=circle', '好友小圈', 'Friends'],
-      ['meridians.html', '看山节律手记', 'Kanshan’s Rhythm Journal']
+      ['./', '今日练习', 'Practice', 'i-home'],
+      ['meridians.html', '看山节律手记', 'Kanshan’s Rhythm Journal', 'i-book'],
+      ['./?page=journey', '山间旅程', 'Journey', 'i-journey'],
+      ['./?page=wardrobe', '伙伴装扮', 'Wardrobe', 'i-wardrobe'],
+      ['./?page=circle', '好友小圈', 'Friends', 'i-friends']
     ];
-    const icons = ['i-home','i-journey','i-wardrobe','i-friends','i-book'];
-    const links = destinations.map(([href, zh, en], index) =>
-      '<a class="nav" href="' + href + '" data-zh="' + zh + '" data-en="' + en + '"><svg class="icon" aria-hidden="true"><use href="site-nav-icons.svg#' + icons[index] + '"/></svg><span>' + zh + '</span></a>'
+    const links = destinations.map(([href, zh, en, icon]) =>
+      '<a class="nav" href="' + href + '" data-zh="' + zh + '" data-en="' + en + '"><svg class="icon" aria-hidden="true"><use href="site-nav-icons.svg#' + icon + '"/></svg><span>' + zh + '</span></a>'
     ).join('');
     shell.innerHTML = '<aside id="siteDrawer" class="sidebar"><a class="brand" href="./">气脉陪练</a><nav aria-label="主导航">' + links + '</nav></aside>';
     if (location.pathname.endsWith('/meridians.html')) {

@@ -6,6 +6,10 @@ const byId = id => document.getElementById(id);
 const put = (id, value) => { byId(id).textContent = value; };
 const enCopy = {
   almanacDetails:'Solar terms and birth-year movement',
+  almanacGuide:'The birth-year movement is a traditional way to classify years in Chinese medicine. Choose everyday habits that suit your routine and how you feel.',
+  birthCareSource:'Source · Suwen, Great Treatise on the Origin of Heaven',
+
+  birthPractice:'See how to practice today',
   browseScrolls:'Browse scrolls',scrollTitle:'The 24 solar term scrolls',scrollPrev:'Previous',scrollNext:'Next',
   dayPillarSource:'Hong Kong Observatory · November 2026 day pillars',movementSource:'General Administration of Sport of China · Baduanjin',
   toVitality:'View Kanshan’s vitality', toJournal:'Open today’s practice almanac', dailyTab:'Today’s practice almanac', constitutionTab:'Self check-in',
@@ -18,7 +22,7 @@ const enCopy = {
   modelNote:'Kanshan shows approximate relationships. Refer to the written landmarks and standard atlas for human anatomy.',
   method:'Calendar, sources & further reading',follow:'Each of the five organ traditions is represented by one meridian and one point. The figure traces selected surface segments.',
   hko:'Hong Kong Observatory · The 24 Solar Terms',bucm:'Beijing University of Chinese Medicine · Organs and seasonal cycles in the Neijing',gb:'Chinese national standard · Nomenclature and location of meridian points',who:'WHO · Standard acupuncture point locations in the Western Pacific Region',classic:'On Seasonal Diseases · The Five Movements and Six Qi',zhihu:'Read on Zhihu · Lung and Large Intestine Meridians (Chinese)',
-  birthKicker:'Birth-day pillar',birthdayTitle:'What is your date of birth?',birthdayInfo:'Add your Gregorian birthday to compare your birth-day pillar with today’s.',birthdayLabel:'Date of birth',privacy:'Your date is calculated in this page. It is never saved or sent.',create:'Compare day pillars',clear:'Clear birthday'
+  birthKicker:'Birth date',birthdayTitle:'What is your date of birth?',birthdayInfo:'See the solar term at your birth, your birth-year movement and everyday care ideas.',birthdayLabel:'Date of birth',privacy:'Your date is calculated in this page. It is never saved or sent.',create:'Show my readings',clear:'Clear birthday'
 };
 const texts = [...document.querySelectorAll('[data-t]')].map(el => [el,el.textContent]);
 const englishElements = {木:'Wood',火:'Fire',土:'Earth',金:'Metal',水:'Water'};
@@ -27,6 +31,8 @@ const pointForElement = element => points.find(p => p.element === element);
 const pointForId = id => points.find(p => p.id === id);
 const modal = byId('birthday-modal');
 const input = byId('birthday');
+const birthAlmanac = byId('birth-almanac');
+if (location.hash === '#birth-almanac') birthAlmanac.open = true;
 let lang = new URL(location.href).searchParams.get('lang') === 'en' ? 'en' : 'zh';
 let today = todayInChina(), birthday = '', reading = getSeasonReading(today);
 let journal;
@@ -85,6 +91,30 @@ window.addEventListener('hashchange', () => {
   }
 });
 
+const birthCare = [
+  ['木','肝','丁、壬','肝开窍于目，肝主筋。每核完一页报表，抬眼看向远处，再起来走几步。','Wood · Liver','Ding / Ren','Traditionally linked to the eyes and sinews. Look away from the screen and take a few steps after finishing a spreadsheet.'],
+  ['火','心','戊、癸','心主神明。连开几场会时，给会与会之间留几分钟，记录下一步，放下双肩再接下一通。','Fire · Heart','Wu / Gui','Traditionally linked to mental activity. Between calls, write down one next step and take a moment to relax your shoulders.'],
+  ['土','脾','甲、己','脾主运化。把午饭时间留在日历里。饭后还撑时，把伸展留到下一次工作间隙。','Earth · Spleen','Jia / Ji','Traditionally linked to processing food and fluids. Protect your lunch break and save stretches for later if you still feel full.'],
+  ['金','肺','乙、庚','肺主气、司呼吸。空调房口干时喝几口水，说多了嗓子发累时留一段安静时间。','Metal · Lung','Yi / Geng','Traditionally linked to breathing. Sip water if your throat feels dry, and rest your voice between calls if it feels tired.'],
+  ['水','肾','丙、辛','肾主藏精，腰为肾之府。长会结束后起身走几步，晚上给自己留出相对固定的上床和起床时间。','Water · Kidney','Bing / Xin','Traditionally linked to essence and the waist. Walk a little after long meetings and aim for a regular sleep and wake schedule.'],
+];
+
+function renderBirthCare(birth) {
+  const card=byId('birth-care');
+  const movement=birthCare.find(([phase]) => phase===birth?.movement.element);
+  card.hidden=!movement;
+  if (!movement) {
+    card.open=false;
+    return;
+  }
+  const [phase,organ,,care,nameEn,,careEn]=movement;
+  const label=phase+'运 · '+organ;
+  if (card.dataset.phase!==phase) card.open=false;
+  card.dataset.phase=phase;
+  put('birth-care-title',t(label+' · 日常养护',nameEn+' · Everyday care'));
+  put('birth-care-feature',t(care,careEn));
+}
+
 const scrolls = mountScrolls();
 function renderSeason() {
   const {term,season,hostQi,birth} = reading;
@@ -95,24 +125,15 @@ function renderSeason() {
   put('today-point',t('读'+season.organ+'经','Explore '+englishOrgans[season.organ]));
   put('china-date',t('中国历日 ','China calendar ')+today+'  ·  UTC+8');
   put('host-qi',t('主气 · '+hostQi.name,'Host qi · '+hostQi.en));
-  put('birth-action',birth ? t('修改生日','Edit birthday') : t('对照我的生日日柱','Compare my birth-day pillar'));
+  put('birth-action',birth ? t('修改生日','Edit birthday') : t('输入生日，查看节令','See my birth readings'));
   put('birth-term',birth ? t(birth.term.name,birth.term.en) : t('待展笺','Not entered'));
-  put('birth-term-note',birth ? birth.date : t('依出生月日查节气','Based on month and day'));
+  put('birth-term-note',birth ? birth.date : t('按出生当天查节气','Based on the date of birth'));
   put('birth-move',birth ? t(birth.stemBranch+' · '+birth.movement.element+'运',birth.stemBranch+' · '+birth.movement.en) : t('待展笺','Not entered'));
   byId('birth-point').hidden = !birth;
   put('birth-point',birth ? t('读'+birth.movement.organ+'经','Explore '+birth.movement.organEn) : '');
-  put('birth-move-note',birth ? '' : t('依岁运天干查五行','Based on the year’s stem'));
+  put('birth-move-note',t('按岁运年干查，以大寒为年界','Based on the year’s stem, with Major Cold as the year boundary'));
+  renderBirthCare(birth);
   byId('clear-birth').hidden = !birth;
-  byId('personal-reading').hidden = !birth;
-  if (birth) {
-    const b = pointForElement(birth.movement.element), s = pointForElement(season.element);
-    const comparison = b.id === s.id ?
-      t('生年与当令同属'+s.element+'，可从'+s.meridian+'的'+s.name+'读起。',
-        'Both traditions point to '+englishElements[s.element]+'. Start with '+s.pinyin+' on the '+s.meridianEn+'.') :
-      t('生年取'+b.element+'，当令取'+s.element+'。可以对读'+b.meridian+'的'+b.name+'和'+s.meridian+'的'+s.name+'。',
-        'Your birth-year movement is '+englishElements[b.element]+' and the current season corresponds to '+englishElements[s.element]+'. Compare '+b.pinyin+' on the '+b.meridianEn+' with '+s.pinyin+' on the '+s.meridianEn+'.');
-    put('personal-reading',t('你的节令笺 · ','Your seasonal note · ')+comparison);
-  }
   put('method-text',t('节气按香港天文台历表的中国历日（UTC+8）在交节当日切换。此笺取五运六气中的生年岁运与当令主气：大寒换岁，按年干配五运；大寒、春分、小满、大暑、秋分、小雪依次换主气。今属'+hostQi.name+'。按四立划分春夏秋冬；土另作脾经主题供浏览。',
     'Solar terms change on their published Chinese calendar date (UTC+8), using the Hong Kong Observatory tables. This atlas uses two parts of the traditional system. The annual movement follows the year’s Heavenly Stem, with Major Cold as the year boundary. The six host qi change at Major Cold, Spring Equinox, Grain Buds, Major Heat, Autumn Equinox and Minor Snow. The present host qi is '+hostQi.en+'. The four seasonal beginnings define spring, summer, autumn and winter. Earth is also available as the Spleen theme.'));
 }
@@ -195,8 +216,11 @@ byId('birth-form').addEventListener('submit',e=>{
     put('birth-error',t('请输入 1901 年 1 月 1 日至今天之间的有效日期。','Enter a valid date from 1 January 1901 through today.'));
     input.setAttribute('aria-invalid','true');input.focus();return;
   }
-  birthday=value;renderSeason();modal.close();
-  journal?.render();journal?.openDaily();
+  birthday=value;renderSeason();journal?.render();modal.close();
+  birthAlmanac.open=true;
+  if(location.hash!=='#birth-almanac')history.pushState(history.state,'','#birth-almanac');
+  birthAlmanac.querySelector('summary').focus({preventScroll:true});
+  birthAlmanac.scrollIntoView({block:'nearest'});
 });
 byId('clear-birth').addEventListener('click',()=>{
   birthday='';input.value='';clearError();reading=getSeasonReading(today);renderSeason();journal?.render();modal.close();
@@ -212,8 +236,8 @@ try { savedMapOpen = localStorage.getItem(mapPreferenceKey) === 'true'; } catch 
 showMap(isMapLink() || savedMapOpen);
 
 // Load the journal independently so the original calendar and atlas stay usable.
-import('./journal.mjs').then(({mountJournal}) => {
-  journal=mountJournal({language:()=>lang,date:todayInChina,birthday:()=>birthday,onElement:openPoint});
+import('./journal.mjs?v=office-slides').then(({mountJournal}) => {
+  journal=mountJournal({language:()=>lang,date:todayInChina,onElement:openPoint});
 }).catch(() => {
   byId('daily').textContent=t('手记未能载入，请刷新后再试。','The journal did not load. Please refresh to try again.');
 });

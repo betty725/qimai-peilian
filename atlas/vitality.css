@@ -73,3 +73,51 @@ html[lang^="en"] .v-organs li { grid-template-columns: 4em 1fr 3ch; }
   .v-fields { gap: 12px 8px; }
 }
 @media (prefers-reduced-motion: reduce) { #vitalityPanel progress::-webkit-progress-value { transition: none; } }
+
+.v-card {
+  border-color: #a8b8a9;
+  background: linear-gradient(120deg,#e5ede2,#f9f6e9 57%,#f5ecd9);
+  box-shadow: 0 10px 28px #35473a16;
+}
+.v-overview { gap: clamp(12px, 3vw, 34px); }
+.v-portrait {
+  border: 1px solid #b0c1ae;
+  border-radius: 100px 100px 14px 14px;
+  background:
+    repeating-radial-gradient(ellipse at 50% 40%, transparent 0 19px, #78978522 20px 21px),
+    radial-gradient(ellipse at 50% 40%, #f9f7e9 10%, #cbded0 100%);
+}
+.v-portrait img { filter: drop-shadow(0 7px 8px #2f453936); }
+.v-organs {
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid #d6d5bd;
+  border-radius: 12px;
+  background: #fffdf3a8;
+}
+.v-organs li { gap: 8px; }
+.v-organs li > span:first-child {
+  display: grid;
+  place-items: center;
+  min-height: 25px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--v-bar, #48624d) 17%, #fffdf5);
+}
+#vitalityPanel .v-status progress { height: 9px; }
+.v-habit-trend { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,185px),1fr)); gap: 10px; margin: 14px 0; }
+.v-habit-trend article { display: grid; gap: 5px; padding: 12px; border: 1px solid #d1dacb; border-radius: 8px; background: #edf2e8; }
+.v-habit-trend h4 { margin: 0; color: #304d3e; }
+.v-habit-trend small { color: #4b6053; }
+.v-question { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.v-question label { display: grid; gap: 3px; margin-top: 10px; color: #304d3e; }
+#vitalityPanel .v-question textarea {
+  width: 100%;
+  min-height: 105px;
+  resize: vertical;
+  padding: 8px 9px;
+  border: 1px solid #abae9f;
+  border-radius: 5px;
+  font: inherit;
+  color: var(--ink);
+  background: #fbfaf6;
+}

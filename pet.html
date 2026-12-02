@@ -1,4 +1,11 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="qimai-build" content="pet-4"><title>看山 · 桌面陪伴</title><link rel="stylesheet" href="pet.css"></head><body class="compact">
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="qimai-build" content="pet-4"><title>看山 · 桌面陪伴</title>
+<link rel="stylesheet" href="pet.css"><link rel="stylesheet" href="focus-timer.css">
+<style>
+#webPetReturn{position:absolute;top:14px;left:14px;padding:6px 10px;border-radius:8px;background:#fff;color:#34493e;text-underline-offset:3px}
+body.web-pet{padding-top:44px}body.web-pet.compact #pet,body.web-pet #zhihuDock{margin-inline:auto}
+</style></head><body class="compact">
+<a href="./" id="webPetReturn" hidden>← 返回气脉陪练</a>
+<noscript><p><a href="./">返回气脉陪练</a></p></noscript>
 <main id="pet"><header><span class="brand"><i></i> 看山在身边</span><div><button id="collapse" title="收起为桌宠">收起</button><button id="drag" title="拖动宠物">⠿</button><button id="settings" title="陪伴设置">⚙</button><button id="close" title="关闭宠物">×</button></div></header>
 <section class="bubble" aria-live="polite"><span id="eyebrow">给自己留一点空隙</span><h1 id="message">你忙你的，我陪着你。</h1><p id="detail">打开观察，或选一个现在的状态。</p><div id="breakActions" hidden><button id="practice">跟我活动一下 ↗</button><button id="rest">我去活动两分钟</button><button id="snooze">5 分钟后提醒</button></div></section>
 <section id="scene" class="scene idle" role="button" tabindex="0" aria-label="刘看山：单击展开陪伴，双击打开气脉陪练"><div class="halo"></div><canvas id="writingScene" aria-hidden="true"></canvas><img id="mascot" src="assets/pet-quiet/stand.png" alt="刘看山陪伴动画"><span id="activityIcon" class="activity-icon">✦</span></section>
@@ -30,4 +37,4 @@
   <p class="zhihu-note"><span class="zhihu-normal-note">在浏览器中打开 · 个人内容需登录知乎</span><span class="zhihu-break-note" role="status">该活动一下啦，点「回到看山」休息</span></p>
  </section>
 </section>
-<script src="tracking-config.js"></script><script src="tracker.js"></script><script src="pet-state.js"></script><script src="camera-access.js"></script><script src="pet-visual.js"></script><script src="pet-copy.js"></script><script src="pet-writing.js"></script><script src="pet.js"></script><script src="pet-clicks.js"></script><script src="pet-shell.js"></script></body></html>
+<script src="tracking-config.js"></script><script src="tracker.js"></script><script src="pet-state.js"></script><script src="camera-access.js"></script><script src="pet-visual.js"></script><script src="pet-copy.js"></script><script src="pet-writing.js"></script><script src="pet.js?v=learning-companion"></script><script src="pet-clicks.js"></script><script src="pet-shell.js"></script></body></html>

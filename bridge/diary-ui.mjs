@@ -1,7 +1,7 @@
 import { listNotes, updateNote, storageMode } from '../practice-diary.mjs';
 import { questions } from './questions.mjs';
 
-const publicDaily = new URL('../?practice=daily', import.meta.url).href;
+const publicDaily = 'https://betty725.github.io/qimai-peilian/?practice=daily';
 const moveLabels = {verified:'观察通过', followed:'已跟练', partial:'练了一部分', unstarted:'未开始'};
 const number = value => Math.max(0, Math.floor(Number(value) || 0));
 const points = note => note.moves.filter(move => move.status === 'verified').length;

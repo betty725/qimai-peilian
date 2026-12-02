@@ -10,7 +10,7 @@
   }
   function fresh() {
     return {version:3,id:crypto.randomUUID(),name:'山间练习者',coins:0,xp:0,owned:[],equipped:{},
-      records:[],cards:{},claimed:[],groups:[],activeGroup:null,settings:{voice:true,breath:false,music:false,volume:.18}};
+      records:[],cards:{},claimed:[],groups:[],activeGroup:null,settings:{voice:true,breath:false,music:false,volume:.18,voiceLanguage:'zh-CN'}};
   }
   function normalize(value) {
     if(!value || value.version !== 3) return fresh();
@@ -72,20 +72,30 @@
     return 'QM3.'+btoa(text);
   }
   function decode(text) {
-    const value = text.trim();
+    const value = typeof text==='string'?text.trim():'';
     if(value.length > 48000 || !value.startsWith('QM3.')) throw Error('请输入完整的 QM3 好友口令');
     try {
       const data = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(value.slice(4)),char=>char.charCodeAt(0))));
-      if(data.v!==3 || !['invite','report'].includes(data.type)) throw Error();
+      if(data?.v!==3 || !['invite','report','nudge'].includes(data.type)) throw Error();
       return data;
     } catch (_) { throw Error('口令格式不正确，请重新复制完整内容'); }
   }
   const validId = value => typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   const validName = value => typeof value==='string' && value.trim().length>0 && value.length<=24;
+  const circleStatuses = Object.freeze({focus:'专注中',practice:'练习中',rest:'休息中',idle:'有空'});
+  const validStatus = value => typeof value==='string' && Object.hasOwn(circleStatuses,value);
+  const validVitality = value => Number.isInteger(value) && value>=0 && value<=100;
+  const validTime = (value,now=Date.now()) => Number.isFinite(value) && value>=0 && value<=now+300000;
+  const nudgeMaxAge = 7*86400000;
+  const nudgeLimit = 30;
+
+  function makeGroup(id,name) {
+    return {id,name,members:{},cheers:[],nudges:[]};
+  }
   function createGroup(state,name) {
     if(!validName(name)) throw Error('圈子名称请填写 1—24 个字');
     if(state.groups.length>=5) throw Error('最多保存 5 个圈子，请先退出一个圈子');
-    const group = {id:crypto.randomUUID(),name:name.trim(),members:{},cheers:[]};
+    const group = makeGroup(crypto.randomUUID(),name.trim());
     state.groups.push(group); state.activeGroup = group.id;
     return group;
   }
@@ -93,9 +103,17 @@
   function invite(state) {
     const group = activeGroup(state);
     if(!group) throw Error('请先创建或加入圈子');
-    return encode({v:3,type:'invite',group:group.id,name:group.name});
+    return encode({v:3,type:'invite',group:group.id,name:group.name,inviter:{id:state.id,name:state.name}});
   }
-  function report(state) {
+  function sharedFields({status,vitality}) {
+    if(status!==undefined && !validStatus(status)) throw Error('好友状态无效');
+    if(vitality!==undefined && !validVitality(vitality)) throw Error('气血值应为 0–100 的整数');
+    const fields={};
+    if(status!==undefined)fields.status=status;
+    if(vitality!==undefined)fields.vitality=vitality;
+    return fields;
+  }
+  function report(state,sharing={}) {
     const group = activeGroup(state);
     if(!group) throw Error('请先创建或加入圈子');
     const since = new Date(); since.setDate(since.getDate()-30);
@@ -104,31 +122,74 @@
       const daily = days[record.date] || {date:record.date,seconds:0,count:0};
       daily.seconds+=record.seconds; daily.count++; days[record.date]=daily;
     });
-    return {v:3,type:'report',group:group.id,id:state.id,name:state.name,sentAt:Date.now(),days:Object.values(days)};
+    return {v:3,type:'report',group:group.id,id:state.id,name:state.name,sentAt:Date.now(),days:Object.values(days),...sharedFields(sharing)};
+  }
+  function importInvite(state,data) {
+    if(!validName(data.name)) throw Error('圈子名称无效');
+    const inviter = data.inviter;
+    if(inviter!==undefined && (!validId(inviter?.id) || !validName(inviter.name))) throw Error('邀请人信息无效');
+    let group = state.groups.find(group=>group.id===data.group);
+    if(!group) {
+      if(state.groups.length>=5) throw Error('最多保存 5 个圈子');
+      group = makeGroup(data.group,data.name);
+      state.groups.push(group);
+    }
+    if(inviter && inviter.id!==state.id) {
+      const existing = group.members[inviter.id];
+      if(existing?.sentAt===0 || (!existing && Object.keys(group.members).length<19)) {
+        group.members[inviter.id]={id:inviter.id,name:inviter.name,sentAt:0,days:[]};
+      }
+    }
+    state.activeGroup = group.id;
+    return '已加入 '+group.name+'，请把你的状态分享给邀请人';
+  }
+  function nudge(state,recipient) {
+    const group = activeGroup(state);
+    if(!group || !validId(recipient) || recipient===state.id || !Object.hasOwn(group.members,recipient)) {
+      throw Error('请选择当前圈子里的好友');
+    }
+    return encode({v:3,type:'nudge',group:group.id,id:crypto.randomUUID(),sender:state.id,name:state.name,recipient,sentAt:Date.now()});
+  }
+  const byNewest = (a,b) => b.sentAt-a.sentAt || b.id.localeCompare(a.id);
+  function inbox(state) {
+    return [...(activeGroup(state)?.nudges||[])].sort(byNewest);
+  }
+  function importNudge(state,data) {
+    const now = Date.now();
+    if(!validId(data.id) || !validId(data.sender) || !validId(data.recipient) || !validName(data.name) || !validTime(data.sentAt,now)) {
+      throw Error('运动提醒信息无效');
+    }
+    if(data.recipient!==state.id || data.sender===state.id) throw Error('这条运动提醒是给其他好友的');
+    const group = state.groups.find(group=>group.id===data.group);
+    if(!group) throw Error('请先加入这条提醒所属的圈子');
+    if(data.sentAt<now-nudgeMaxAge) throw Error('这条运动提醒已过期');
+    const received = group.nudges||[];
+    if(received.some(item=>item.id===data.id)) {
+      state.activeGroup = group.id;
+      return '这条运动提醒已在收件箱';
+    }
+    const entry = {id:data.id,sender:data.sender,name:data.name,sentAt:data.sentAt};
+    const kept = [...received,entry].sort(byNewest).slice(0,nudgeLimit);
+    if(!kept.includes(entry)) throw Error('收件箱已保留最近 '+nudgeLimit+' 条提醒');
+    group.nudges = kept;
+    state.activeGroup = group.id;
+    return '收到 '+data.name+' 的运动提醒';
   }
   function importCode(state,text) {
     const data = decode(text);
     if(!validId(data.group)) throw Error('圈子口令无效');
-    if(data.type==='invite') {
-      if(!validName(data.name)) throw Error('圈子名称无效');
-      let group = state.groups.find(group=>group.id===data.group);
-      if(!group) {
-        if(state.groups.length>=5) throw Error('最多保存 5 个圈子');
-        group = {id:data.group,name:data.name,members:{},cheers:[]};
-        state.groups.push(group);
-      }
-      state.activeGroup = group.id;
-      return '已加入 '+group.name+'，请与好友交换战报更新榜单';
-    }
+    if(data.type==='invite') return importInvite(state,data);
+    if(data.type==='nudge') return importNudge(state,data);
     const group = activeGroup(state);
     if(!group || data.group!==group.id) throw Error('战报属于其他圈子，请先切换或加入对应圈子');
-    if(!validId(data.id) || !validName(data.name) || !Number.isFinite(data.sentAt) || data.sentAt>Date.now()+300000 || data.sentAt<0) throw Error('战报信息无效');
+    if(!validId(data.id) || !validName(data.name) || !validTime(data.sentAt)) throw Error('战报信息无效');
     if(data.id===state.id) throw Error('这是你自己的战报，请导入好友的战报');
     if(!Array.isArray(data.days) || data.days.length>31) throw Error('战报日期数量异常');
     const dates = new Set();
-    const today = dayKey();
+    // An imported report's author may already be on tomorrow's calendar date.
+    const latestReportDay = new Date(data.sentAt+14*3600000).toISOString().slice(0,10);
     for(const day of data.days) {
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(day.date) || day.date>today || dates.has(day.date) ||
+      if(typeof day?.date!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.date) || day.date>latestReportDay || dates.has(day.date) ||
         dayKey(new Date(day.date+'T12:00:00'))!==day.date ||
         !Number.isInteger(day.seconds) || day.seconds<0 || day.seconds>86400 ||
         !Number.isInteger(day.count) || day.count<0 || day.count>2160) throw Error('战报练习数据无效');
@@ -137,8 +198,9 @@
     const old = group.members[data.id];
     if(old && old.sentAt>=data.sentAt) throw Error('已保存同一份或更新的战报');
     if(!old && Object.keys(group.members).length>=19) throw Error('一个圈子最多保存 20 位成员');
-    group.members[data.id]={id:data.id,name:data.name,sentAt:data.sentAt,days:data.days.map(day=>({date:day.date,seconds:day.seconds,count:day.count}))};
-    return '已更新 '+data.name+' 的战报';
+    group.members[data.id]={id:data.id,name:data.name,sentAt:data.sentAt,
+      days:data.days.map(day=>({date:day.date,seconds:day.seconds,count:day.count})),...sharedFields(data)};
+    return '已更新 '+data.name+' 的状态';
   }
   function leaderboard(state) {
     const group = activeGroup(state);
@@ -150,7 +212,7 @@
     });
     return rows.sort((a,b)=>b.activeDays-a.activeDays || b.minutes-a.minutes || a.name.localeCompare(b.name));
   }
-  window.QimaiProgress = {fresh,normalize,award,purchase,claim,stats,encode,decode,createGroup,activeGroup,invite,report,importCode,leaderboard,dayKey,weekKey};
+  window.QimaiProgress = {fresh,normalize,award,purchase,claim,stats,encode,decode,createGroup,activeGroup,invite,report,importCode,leaderboard,dayKey,weekKey,circleStatuses,nudge,inbox};
 
   // IndexedDB 的读写事务将奖励、余额和装扮一次提交，避免多标签页重复扣款或丢失更新。
   let db;

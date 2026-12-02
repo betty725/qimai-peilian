@@ -2,8 +2,10 @@
   'use strict';
   let ctx,master,timer,voiceEnabled=true,musicEnabled=false,volume=.18,index=0;
   let voiceNode=null,voiceGeneration=0,speaking=false;
+  let voiceLanguage='zh-CN',systemUtterance=null;
   let status=()=>{};
   const clips=new Map();
+  const deviceLocales={'zh-CN':'zh-CN',en:'en-US',ja:'ja-JP',ko:'ko-KR'};
   const notes=[220,261.63,293.66,329.63,392,440,392,329.63,293.66,261.63,220,196];
   const active=new Set();
   function ensure(){
@@ -32,28 +34,54 @@
     const play=()=>{note(notes[index++%notes.length],3.5);};
     play();timer=setInterval(play,2600);
   }
-  function restore(){speaking=false;if(master) master.gain.setTargetAtTime(volume,ctx.currentTime,.15);}
+  function restore(){
+    speaking=false;systemUtterance=null;
+    if(master) master.gain.setTargetAtTime(volume,ctx.currentTime,.15);
+  }
   function cancelVoice(){
     voiceGeneration++;
     if(voiceNode){voiceNode.onended=null;try{voiceNode.stop();}catch(_){}voiceNode.disconnect();voiceNode=null;}
-    if('speechSynthesis' in window) speechSynthesis.cancel();
+    window.speechSynthesis?.cancel();
     restore();
   }
   function systemSpeech(text,generation){
     if(generation!==voiceGeneration||!voiceEnabled)return;
-    if(!('speechSynthesis' in window)){restore();status('暂时无法播放声音，请跟随画面文字继续练习。');return;}
-    status('正在使用设备语音播放，口令同步显示文字。');
-    const utterance=new SpeechSynthesisUtterance(text);
-    utterance.lang='zh-CN';utterance.rate=.88;utterance.volume=.9;
-    const chinese=speechSynthesis.getVoices().find(voice=>voice.lang.startsWith('zh'));
-    if(chinese) utterance.voice=chinese;
-    utterance.onend=utterance.onerror=()=>{if(generation===voiceGeneration)restore();};
-    speechSynthesis.speak(utterance);
+    const language=voiceLanguage;
+    const localized=window.QimaiVoiceLocales;
+    const unavailable=()=>{
+      if(generation!==voiceGeneration)return;
+      restore();
+      status(localized?.message('unavailable',language)||'暂时无法播放所选语音，请跟随画面提示或选择其他语言。');
+    };
+    const synthesis=window.speechSynthesis;
+    const line=language==='zh-CN'?text:localized?.translate(text,language);
+    if(!synthesis||!window.SpeechSynthesisUtterance||!line){unavailable();return;}
+    try {
+      const locale=deviceLocales[language];
+      const primary=locale.split('-')[0];
+      const voices=synthesis.getVoices();
+      const matching=voices.filter(voice=>voice.lang.toLowerCase().split(/[-_]/)[0]===primary);
+      const exact=matching.find(voice=>voice.localService&&voice.lang.toLowerCase().replace('_','-')===locale.toLowerCase());
+      const voice=exact||matching.find(voice=>voice.localService)||matching[0];
+      if(!voice&&voices.length){unavailable();return;}
+      const utterance=new window.SpeechSynthesisUtterance(line);
+      systemUtterance=utterance;
+      utterance.lang=voice?.lang||locale;utterance.rate=.88;utterance.volume=.9;
+      if(voice) utterance.voice=voice;
+      utterance.onstart=()=>{
+        if(systemUtterance===utterance)status(localized?.message('playing',language)||'正在使用设备语音播放。');
+      };
+      utterance.onend=()=>{if(systemUtterance===utterance)restore();};
+      utterance.onerror=unavailable;
+      synthesis.speak(utterance);
+    } catch (_) {
+      unavailable();
+    }
   }
   function speak(text){
     if(!voiceEnabled) return false;
     cancelVoice();
-    const generation=voiceGeneration,path=window.QimaiVoiceClips?.[text];
+    const generation=voiceGeneration,path=voiceLanguage==='zh-CN'&&window.QimaiVoiceClips?.[text];
     speaking=true;
     if(path&&ensure()){
       if(master) master.gain.setTargetAtTime(volume*.25,ctx.currentTime,.1);
@@ -76,8 +104,12 @@
     return true;
   }
   function settings(value,playing=false){
+    const requested=typeof value.voiceLanguage==='string'?value.voiceLanguage.toLowerCase().split(/[-_]/)[0]:'';
+    const language=['en','ja','ko'].includes(requested)?requested:'zh-CN';
+    const languageChanged=language!==voiceLanguage;
+    voiceLanguage=language;
     voiceEnabled=value.voice;musicEnabled=value.music;volume=value.volume;
-    if(!voiceEnabled) cancelVoice();
+    if(!voiceEnabled||languageChanged) cancelVoice();
     if(master) master.gain.setTargetAtTime(volume*(speaking ? .25 : 1),ctx.currentTime,.1);
     music(playing && musicEnabled);
   }

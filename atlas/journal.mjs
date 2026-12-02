@@ -1,8 +1,8 @@
-import {mountDaily} from './daily.mjs';
+import {mountDaily} from './daily.mjs?v=office-slides';
 import {mountConstitution} from './constitution.mjs';
 
 const sections = ['daily','constitution'];
-export function mountJournal({language,date,birthday,onElement}) {
+export function mountJournal({language,date,onElement}) {
   const container = document.getElementById('field-journal');
   const panels = new Map(sections.map(key => [key,document.getElementById(key)]));
   const tabs = new Map(sections.map(key => [key,document.getElementById('tab-'+key)]));
@@ -23,7 +23,7 @@ export function mountJournal({language,date,birthday,onElement}) {
     onElement(element);
   }
   const daily=mountDaily(document.getElementById('rhythm-result'),{
-    language,date,birthday,onElement:showElement
+    language,date,onElement:showElement
   });
   const constitution=mountConstitution(panels.get('constitution'),{
     language,onDaily:()=>navigate('daily',{record:true,focus:true,scroll:true})
@@ -44,6 +44,14 @@ export function mountJournal({language,date,birthday,onElement}) {
     if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
     e.preventDefault();navigate('daily',{record:true,focus:true,scroll:true});
   });
+  document.getElementById('birth-practice').addEventListener('click',e=>{
+    if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+    e.preventDefault();
+    navigate('daily',{record:true});
+    const title=document.getElementById('day-observation-title');
+    title.focus({preventScroll:true});
+    title.scrollIntoView({block:'start'});
+  });
   function followHash(){
     if(['#tones','#rhythm-result'].includes(location.hash)) history.replaceState(history.state,'','#daily');
     const key=location.hash.slice(1);
@@ -58,5 +66,5 @@ export function mountJournal({language,date,birthday,onElement}) {
   function render(){
     daily.render();constitution.render();
   }
-  return {render,openDaily:()=>navigate('daily',{focus:true,scroll:true,record:true})};
+  return {render};
 }

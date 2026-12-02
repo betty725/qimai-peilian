@@ -1,6 +1,7 @@
 // Game points for Kanshan's habit journal. The targets belong to each day's entry.
 const DAY_MS = 86400000;
 const organNames = ['heart', 'liver', 'spleen', 'lung', 'kidney'];
+const boundDailyPoints = points => Math.max(-5, Math.min(5, points));
 
 function clockMinutes(value) {
   if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
@@ -35,19 +36,20 @@ function activityPoints(value) {
   return 0;
 }
 
-export function dailyScore(entry = {}, practiced = false) {
+export function dailyScore(entry = {}, practiced = false, focusBreaks = 0) {
   entry = entry ?? {};
+  const exercise = focusBreaks > 0 ? focusBreaks * 2 : (practiced === true ? 1 : activityPoints(entry.exercise));
   const parts = {
     bedtime: bedtimePoints(entry.bedtime, entry.targetBedtime),
     sleep: amountPoints(entry.sleepHours, entry.targetSleepHours, 24),
     water: amountPoints(entry.waterMl, entry.targetWaterMl),
     walk: activityPoints(entry.walk),
-    exercise: practiced === true ? 1 : activityPoints(entry.exercise),
+    exercise,
   };
   const values = Object.values(parts);
   return {
     parts,
-    total: values.reduce((sum, value) => sum + value, 0),
+    total: boundDailyPoints(values.reduce((sum, value) => sum + value, 0)),
     count: values.filter(value => value !== 0).length,
   };
 }
@@ -59,13 +61,22 @@ function dayNumber(iso) {
   return stamp / DAY_MS;
 }
 
+export function focusBreaksByDay(credits) {
+  const counts = new Map();
+  if (!credits || typeof credits !== 'object' || Array.isArray(credits)) return counts;
+  for (const date of Object.values(credits)) {
+    if (Number.isFinite(dayNumber(date))) counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function meterAfter(current, points) {
   return Math.min(100, Math.max(0, current + points));
 }
 
-export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf) {
+export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf, focusDays = new Map()) {
   const lastDay = dayNumber(asOf);
-  const dates = new Set([...Object.keys(recordsByDay), ...practiceDays]);
+  const dates = new Set([...Object.keys(recordsByDay), ...practiceDays, ...focusDays.keys()]);
   const organs = Object.fromEntries(organNames.map(name => [name, 50]));
   let value = 50;
   let recentSum = 0;
@@ -76,7 +87,7 @@ export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf) {
     const age = lastDay - dayNumber(date);
     if (!Number.isFinite(age) || age < 0) continue;
     const entry = recordsByDay[date];
-    const score = dailyScore(entry, practiceDays.has(date));
+    const score = dailyScore(entry, practiceDays.has(date), focusDays.get(date));
     if (!score.count) continue;
     value = meterAfter(value, score.total);
     const organ = organNames.includes(entry?.organ) ? entry.organ : 'heart';
@@ -97,8 +108,7 @@ export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf) {
 // Project cumulative net game points at a constant daily pace, separately from the 0–100 meters.
 export function projectScenario(recentAverage, extraPerWeek = 0, habitMean) {
   if (!Number.isFinite(recentAverage)) return [];
-  const bound = pace => Math.max(-5, Math.min(5, pace));
-  const baselineRate = bound(recentAverage);
+  const baselineRate = boundDailyPoints(recentAverage);
   const extra = numericValue(extraPerWeek) ?? 0;
   let changePerDay = extra / 7;
   if (Number.isFinite(habitMean)) {
@@ -106,7 +116,7 @@ export function projectScenario(recentAverage, extraPerWeek = 0, habitMean) {
     const shareOfWeek = Math.min(7, Math.abs(extra)) / 7;
     changePerDay = shareOfWeek * (Math.sign(extra) - habitMean);
   }
-  const scenarioRate = bound(baselineRate + changePerDay);
+  const scenarioRate = boundDailyPoints(baselineRate + changePerDay);
   return [0, 5, 10, 15, 20].map(year => {
     const days = year * 365.2425;
     return { year, baseline: Math.round(baselineRate * days) || 0, scenario: Math.round(scenarioRate * days) || 0 };

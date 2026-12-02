@@ -63,6 +63,15 @@ export async function storageMode() {
   return storage && persistent && !volatile.size ? 'local' : 'memory';
 }
 
+function factsForKeys(allKeys) {
+  return allKeys.filter(key => key.startsWith(factsPrefix))
+    .map(key => facts(key.slice(factsPrefix.length))).filter(Boolean);
+}
+
+export function countCompletedPractices(courseKey) {
+  return factsForKeys(keys()).filter(fact => fact.courseKey === courseKey && fact.status === 'complete').length;
+}
+
 export async function listNotes() {
   const allKeys = keys();
   const grouped = new Map();
@@ -72,9 +81,7 @@ export async function listNotes() {
     if (!grouped.has(id)) grouped.set(id, []);
     grouped.get(id).push(key);
   }
-  return allKeys.filter(key => key.startsWith(factsPrefix))
-    .map(key => facts(key.slice(factsPrefix.length))).filter(Boolean)
-    .map(value => noteWithText(value, grouped.get(value.id) || []))
+  return factsForKeys(allKeys).map(value => noteWithText(value, grouped.get(value.id) || []))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
 }
 

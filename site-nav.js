@@ -28,6 +28,8 @@
   trigger.id = 'navEdge';
   trigger.type = 'button';
   trigger.setAttribute('aria-controls','siteDrawer');
+  trigger.innerHTML='<span class="nav-edge-icon" aria-hidden="true"></span><span class="nav-edge-label"></span>';
+  const triggerLabel=trigger.querySelector('.nav-edge-label');
   shell.prepend(trigger);
   const close = document.createElement('button');
   close.type = 'button';
@@ -37,6 +39,7 @@
 
   function labelControls() {
     const english = document.documentElement.lang.startsWith('en');
+    triggerLabel.textContent=english ? 'Menu' : '导航';
     trigger.setAttribute('aria-label',english ? 'Open navigation' : '展开主导航');
     close.setAttribute('aria-label',english ? 'Close navigation' : '收起主导航');
     if (atlasHost) {
@@ -50,27 +53,32 @@
   let open = false;
   let closeTimer;
   let keyboardInside = false;
+  let pinned = false;
   let mouseAtEdge = false;
   let waitForMouseExit = false;
   function setOpen(value) {
     clearTimeout(closeTimer);
     open = value && !shell.inert;
-    if (!open) keyboardInside = false;
+    if (!open) {
+      keyboardInside = false;
+      pinned = false;
+    }
     shell.classList.toggle('is-open', open);
     trigger.setAttribute('aria-expanded', String(open));
+    trigger.tabIndex = open ? -1 : 0;
     drawer.inert = !open;
   }
   function dismiss(restoreFocus) {
     waitForMouseExit = mouseAtEdge;
-    if (restoreFocus && drawer.contains(document.activeElement)) trigger.focus({preventScroll:true});
+    const returnFocus=restoreFocus && drawer.contains(document.activeElement);
     setOpen(false);
+    if (returnFocus) trigger.focus({preventScroll:true});
   }
   setOpen(false);
-  // Listen across the page so the larger approach zone doesn't cover buttons or links.
+  // Keep edge hover available, while the visible tab waits for a deliberate click.
   document.addEventListener('pointermove', event => {
     if (event.pointerType !== 'mouse') return;
-    const edge = Math.min(52, Math.max(24, window.innerWidth * .045));
-    mouseAtEdge = event.clientX <= edge;
+    mouseAtEdge = event.clientX <= 12 && !trigger.contains(event.target);
     if (!mouseAtEdge) {
       waitForMouseExit = false;
     } else if (!open && !waitForMouseExit && !event.buttons && !shell.inert && !document.querySelector('dialog[open]')) {
@@ -80,10 +88,9 @@
   shell.addEventListener('pointerenter', event => {
     if (event.pointerType !== 'mouse' || event.buttons) return;
     clearTimeout(closeTimer);
-    if (!waitForMouseExit && !document.querySelector('dialog[open]')) setOpen(true);
   });
   shell.addEventListener('pointerleave', event => {
-    if (event.pointerType === 'mouse' && open && !keyboardInside) {
+    if (event.pointerType === 'mouse' && open && !pinned && !keyboardInside) {
       clearTimeout(closeTimer);
       closeTimer = setTimeout(() => setOpen(false), 420);
     }
@@ -95,6 +102,7 @@
   shell.addEventListener('pointerdown', () => { keyboardInside = false; });
   trigger.addEventListener('click', event => {
     keyboardInside = event.detail === 0;
+    pinned = true;
     setOpen(true);
     (drawer.querySelector('[aria-current="page"]') || drawer.querySelector('.nav')).focus({preventScroll:true});
   });

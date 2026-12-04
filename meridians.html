@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f5ef">
 <title>看山节律手记 · 气脉陪练</title>
-<link rel="icon" href="assets/gif/idle.gif"><link rel="stylesheet" href="atlas/atlas.css?v=almanac-1"><link rel="stylesheet" href="atlas/journal.css?v=office-slides"><link rel="stylesheet" href="atlas/vitality.css?v=office-slides"><link rel="stylesheet" href="focus-timer.css">
-<link rel="stylesheet" href="bridge/bridge.css?v=paper-1"><link rel="stylesheet" href="bridge/continuity.css?v=paper-1"><link rel="stylesheet" href="bridge/diary.css?v=paper-1">
-<link rel="stylesheet" href="site-nav.css?v=paper-1"><script defer src="site-nav.js?v=journey-tabs"></script>
+<link rel="icon" href="assets/gif/idle.gif"><link rel="stylesheet" href="atlas/atlas.css?v=almanac-1"><link rel="stylesheet" href="atlas/journal.css?v=practice-diary"><link rel="stylesheet" href="atlas/vitality.css?v=five-state"><link rel="stylesheet" href="focus-timer.css">
+<link rel="stylesheet" href="bridge/bridge.css?v=paper-1"><link rel="stylesheet" href="bridge/continuity.css?v=paper-1"><link rel="stylesheet" href="bridge/diary.css?v=practice-diary">
+<link rel="stylesheet" href="atlas/weekly-health.css"><link rel="stylesheet" href="bridge/diary-calendar.css">
+<link rel="stylesheet" href="site-nav.css?v=calm-drawer"><script defer src="site-nav.js?v=calm-drawer"></script>
 </head>
 <body>
 <div id="atlasSiteNav"></div>
@@ -28,7 +29,7 @@
 <img id="season-painting" class="season-painting" alt="" fetchpriority="high">
 <div class="cover-copy"><p class="kicker"><span></span><b data-t="edition">节气与日柱</b></p>
 <h1 id="book-title" data-t="title">看山节律手记</h1>
-<p class="intro" data-t="intro">按今日干支选三式舒展，和看山一起集齐十干印。</p>
+<p class="intro" data-t="intro">和看山翻一页日签，给工位或自习桌留个休息间隙。</p>
 <div class="atlas-cover-actions"><button type="button" class="ink-button" id="personalize"><svg><use href="#pen"/></svg><span id="birth-action">输入生日，查看节令</span></button><a class="journal-shortcut" data-t="toJournal" href="#daily">翻开今日练习签</a><a class="journal-shortcut" data-t="toVitality" href="#vitalityPanel">查看看山的气血值</a></div></div>
 <div class="cover-almanac">
 <div class="season-medallion"><div class="dial-ring" aria-hidden="true"></div><div class="dial-read"><small data-t="termNow">今日节气</small><strong id="term-name">—</strong><span id="term-en" lang="en"></span></div></div>
@@ -48,12 +49,24 @@
   </div>
 </details><div class="almanac-explainer">
 <p data-t="almanacGuide">生年五运是中医运气学说对年份的传统分类。日常养护可按自己的作息和当下感受选用。</p>
-<a id="birth-practice" href="#daily" data-t="birthPractice">看今天怎么练</a>
+<a id="birth-practice" href="#daily" data-t="birthPractice">翻开今天的日签</a>
 </div></details>
 </section>
+<section id="field-journal" class="field-journal cover" aria-labelledby="book-title">
+<div class="journal-tabs" role="tablist" aria-labelledby="book-title">
+<button type="button" id="tab-daily" role="tab" aria-controls="daily" aria-selected="true" data-t="dailyTab">今日练习签</button>
+<button type="button" id="tab-constitution" role="tab" aria-controls="constitution" aria-selected="false" tabindex="-1" data-t="constitutionTab">体质自评</button>
+<button type="button" id="tab-practiceDiary" role="tab" aria-controls="practiceDiary" aria-selected="false" tabindex="-1" data-t="practiceDiaryTab">练习日记</button>
+</div>
+<div id="daily" class="journal-panel" role="tabpanel" aria-labelledby="tab-daily"><div id="rhythm-result"></div></div>
+<div id="constitution" class="journal-panel" role="tabpanel" aria-labelledby="tab-constitution" hidden></div>
+<div id="practiceDiary" class="journal-panel" role="tabpanel" aria-labelledby="tab-practiceDiary" hidden><div id="journal-diary" lang="zh-CN"></div></div>
+</section>
+<div class="legend-line"><span id="china-date"></span><span data-t="culture">日签借传统五行编排舒展动作。体质虚实不能由日柱判定，练习以舒适为度。</span></div>
+
 <section class="atlas" id="map" aria-labelledby="atlas-title">
 <div class="section-head"><div><p class="kicker"><span></span><b data-t="atlasKicker">经络与穴位</b></p><h2 id="atlas-title" data-t="atlasTitle">看山经络图</h2></div></div>
-<div id="vitalityPanel"></div>
+<div id="vitalityPanel" tabindex="-1"></div>
 <button class="map-disclosure" type="button" id="meridian-map" aria-expanded="false" aria-controls="meridian-content"><svg aria-hidden="true"><use href="#book"/></svg><span id="map-action">展开经络图</span><span class="map-chevron" aria-hidden="true"></span></button>
 <div id="meridian-content" hidden>
 <p class="map-instructions section-note" data-t="atlasHint">选五行，或轻点看山身上的穴位。</p>
@@ -64,16 +77,6 @@
 <div class="plate-controls"><span data-t="rotateHint">拖动转身</span><div class="control-group"><button type="button" id="left-view" aria-label="向左转"><svg><use href="#left"/></svg></button><button type="button" id="reset-view"><svg><use href="#turn"/></svg><span data-t="front">正面</span></button><button type="button" id="right-view" aria-label="向右转"><svg><use href="#right"/></svg></button></div></div></div>
 <article class="entry" aria-live="polite"><div class="entry-top"><span class="entry-branch" id="entry-branch"></span><span class="point-code" id="point-code"></span></div><h3 id="point-name"></h3><p class="roman" id="point-roman"></p><div class="entry-part"><h4 data-t="where">人体位置</h4><p id="point-location"></p></div><div class="entry-part"><h4 data-t="observe">读图要领</h4><p id="point-note"></p></div><p class="model-note" data-t="modelNote">看山展示穴位与经脉的大致关系，人体位置以文字和标准图谱为准。</p><a id="point-discussion" class="discussion" rel="noopener noreferrer" target="_blank"></a></article>
 </div></div></section>
-
-<section id="field-journal" class="field-journal cover" aria-labelledby="tab-daily">
-<div class="journal-tabs" role="tablist" aria-labelledby="book-title">
-<button type="button" id="tab-daily" role="tab" aria-controls="daily" aria-selected="true" data-t="dailyTab">今日练习签</button>
-<button type="button" id="tab-constitution" role="tab" aria-controls="constitution" aria-selected="false" tabindex="-1" data-t="constitutionTab">体质自评</button>
-</div>
-<div id="daily" class="journal-panel" role="tabpanel" aria-labelledby="tab-daily"><div id="rhythm-result"></div></div>
-<div id="constitution" class="journal-panel" role="tabpanel" aria-labelledby="tab-constitution" hidden></div>
-</section>
-<div class="legend-line"><span id="china-date"></span><span data-t="culture">日签借传统五行编排舒展动作。体质虚实不能由日柱判定，练习以舒适为度。</span></div>
 
 <details class="sources"><summary><svg><use href="#book"/></svg><b data-t="method">历法、图谱与延伸阅读</b><span aria-hidden="true">＋</span></summary><div class="source-copy">
 <p id="method-text"></p>
@@ -87,4 +90,4 @@
 </dialog>
 <dialog id="birthday-modal" aria-labelledby="birth-title"><form id="birth-form" novalidate><div class="dialog-head"><p class="kicker"><span></span><b data-t="birthKicker">公历生日</b></p><button type="button" id="cancel-birth" aria-label="关闭">×</button></div><h2 id="birth-title" data-t="birthdayTitle">你的公历生日是哪一天？</h2><p data-t="birthdayInfo">查看出生节气、生年五运和对应的养护提示。</p><label for="birthday" data-t="birthdayLabel">公历出生日期</label><input type="date" id="birthday" required aria-describedby="birth-error privacy"><p id="birth-error" class="error" role="alert"></p><p id="privacy" data-t="privacy">生日仅在本页计算，不保存、不上传。</p><div class="dialog-actions"><button class="ink-button" data-t="create" type="submit">查看节令结果</button><button type="button" id="clear-birth" class="inline-link" hidden data-t="clear">清除生日</button></div></form></dialog>
 <noscript>请开启 JavaScript 以计算节气与转动模型。 Enable JavaScript to use the interactive atlas.</noscript>
-<script type="module" src="bridge/arrival.mjs"></script><script type="module" src="atlas/atlas.mjs?v=office-slides"></script><script type="module" src="atlas/vitality-ui.mjs?v=office-slides"></script><script type="module" src="focus-bridge.mjs"></script></body></html>
+<script type="module" src="atlas/atlas.mjs?v=health-journal"></script><script type="module" src="atlas/vitality-ui.mjs?v=health-journal"></script><script type="module" src="atlas/health-import-ui.mjs"></script><script type="module" src="focus-bridge.mjs"></script></body></html>

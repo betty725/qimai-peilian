@@ -1,5 +1,4 @@
-.home-brand-label,
-.home-settings-label {
+.home-brand-label {
   display: none;
 }
 
@@ -22,10 +21,13 @@
 }
 
 #home .welcome {
-  grid-template-columns: 1.17fr 0.83fr;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr) auto;
   align-items: center;
-  min-height: clamp(420px, 37vw, 650px);
-  margin: 0;
+  gap: clamp(20px, 3.5vh, 48px) 14px;
+  min-height: calc(100svh - clamp(64px, 6vw, 82px));
+  padding: clamp(28px, 5.7vh, 76px) 0 clamp(22px, 4.2vh, 54px);
+  margin: 0 0 clamp(18px, 3vw, 38px);
   overflow: visible;
   background: none;
   border: 0;
@@ -35,21 +37,16 @@
 }
 
 #home .welcome-copy {
-  padding: 40px 0;
+  min-width: 0;
+  padding: 0;
 }
 
 #home .welcome h1 {
   color: var(--home-ink);
-  font: 700 clamp(36px, 5.15vw, 91px) / 1.24 var(--home-song);
+  font: 700 clamp(30px, 6.1vw, 86px) / 1.23 var(--home-song);
   letter-spacing: 0.045em;
   white-space: normal;
-  margin: 0 0 18px;
-}
-
-#home .welcome .lead {
-  margin: 0 0 clamp(24px, 3vw, 44px);
-  color: var(--home-muted);
-  font-size: clamp(15px, 1.44vw, 24px);
+  margin: 0 0 clamp(14px, 2.15vw, 30px);
 }
 
 #home #choosePractice {
@@ -78,7 +75,7 @@
 }
 
 #home .hero-companion {
-  --home-mascot-size: clamp(172px, 21vw, 325px);
+  --home-mascot-size: clamp(153px, 25vw, 320px);
   display: grid;
   justify-items: center;
   align-content: center;
@@ -142,127 +139,95 @@
 }
 
 #home #modeChooser {
-  scroll-margin-top: 20px;
-  margin: clamp(24px, 2.5vw, 42px) 0 18px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(10px, 1.6vw, 24px);
+  margin: 0;
 }
 
-#home #modeChooser h2 {
-  font: 700 clamp(24px, 2.35vw, 38px) / 1.3 var(--home-song);
-  letter-spacing: 0.035em;
+#home .home-practice-card {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  border: 1px solid #cdd4c6;
+  border-radius: 8px;
+  background: #edf0e7;
 }
 
-#home .mode-grid {
-  max-width: 1060px;
-  width: 68%;
-  gap: clamp(12px, 1.25vw, 22px);
+#home .home-practice-card:nth-child(2) {
+  border-color: var(--home-rule);
+  background: #faf7ee;
 }
 
 #home .mode-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 98px;
-  padding: 18px clamp(14px, 1.5vw, 25px);
+  gap: 9px;
+  width: 100%;
+  min-height: clamp(76px, 9.2vw, 120px);
+  padding: 12px clamp(12px, 2vw, 26px);
+  border: 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
-  border: 1px solid var(--home-rule);
-  border-radius: 5px;
+  color: var(--home-green);
   box-shadow: none;
-  color: var(--home-ink);
+  text-align: start;
   font-family: var(--home-song);
 }
 
-#home .mode-card.selected,
 #home .mode-card:hover {
   transform: none;
-  border-color: #9faa9a;
-  color: var(--home-green);
+  background: #dfe9dc;
 }
 
-#home .mode-card.selected {
-  background: #eaede3;
-}
+#home .home-practice-card:nth-child(2) .mode-card:hover { background: #eee9da; }
 
 #home .mode-card b {
-  font-size: clamp(17px, 1.65vw, 25px);
+  margin: 0 0 2px;
+  color: var(--home-ink);
+  font-size: clamp(17px, 2.02vw, 29px);
   font-weight: 700;
-  margin: 0 0 3px;
 }
 
 #home .mode-card small {
   min-height: 0;
   color: var(--home-muted);
-  font-size: clamp(13px, 1.05vw, 17px);
+  font-size: clamp(12px, 1.2vw, 17px);
 }
 
-#home .home-pet-tools {
+#home .home-practice-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
   align-items: center;
-  margin: clamp(22px, 3vw, 48px) 0 30px;
+  gap: 0 14px;
+  margin: 0 clamp(12px, 2vw, 26px);
+  border-top: 1px solid #a3aa963b;
 }
 
-#home .home-pet-tools .text-button {
-  color: var(--home-muted);
+#home .home-practice-actions :is(button, select) {
+  min-height: 44px;
+  width: auto;
+  margin: 0;
+  color: var(--home-green);
+  font: 600 clamp(12px, 1.12vw, 16px) / 1.4 var(--home-song);
+}
+
+#home .home-practice-actions button {
   padding: 0;
-  font: 600 15px / 1.5 var(--home-song);
-  text-decoration: none;
-}
-
-#home .home-pet-tools .text-button:hover {
-  color: var(--home-green);
   text-decoration: underline;
+  text-decoration-color: #789081;
+  text-underline-offset: 4px;
 }
 
-#home .home-pet-install {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-#home .home-pet-install img {
-  width: 36px;
-  height: 32px;
-  object-fit: contain;
-}
-
-#home .home-pet-install .icon {
-  width: 16px;
-  height: 16px;
-}
-
-#home .course-strip {
-  background: #fbfaf6;
-  border-color: var(--home-rule);
-  border-radius: 6px;
-  box-shadow: none;
-}
-
-#home :is(.course-strip h2, .section-head h2) {
-  font-family: var(--home-song);
-  color: var(--home-ink);
-}
-
-#home .course-strip :is(.course-copy p, .eyebrow),
-#home #courseDuration {
-  color: var(--home-muted);
-}
-
-#home .course-strip .primary {
-  border-color: var(--home-green);
-  border-radius: 5px;
-  background: var(--home-green);
-  color: white;
-  box-shadow: none;
-}
-
-#home .course-strip .primary:hover {
-  background: #273b30;
-}
-
-#home #previewCourse {
-  color: var(--home-green);
+#home .home-practice-actions select {
+  appearance: auto;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
 #home :is(button, a):focus-visible {
@@ -270,32 +235,16 @@
   outline-offset: 4px;
 }
 
-@media (max-width: 900px) {
-  #home .mode-grid {
-    width: 100%;
-  }
-}
-
 @media (max-width: 720px) {
   #home .welcome {
-    grid-template-columns: minmax(0, 1fr) minmax(80px, 0.48fr);
-    min-height: 0;
-    padding: clamp(28px, 8vw, 56px) 0 34px;
-  }
-
-  #home .welcome-copy {
-    padding: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(76px, 0.5fr);
+    padding: clamp(20px, 6vw, 40px) 0 clamp(20px, 4vh, 34px);
   }
 
   #home .welcome h1 {
-    font-size: clamp(22px, 5.8vw, 45px);
+    font-size: clamp(20px, 6.5vw, 45px);
     letter-spacing: 0;
     margin-bottom: 14px;
-  }
-
-  #home .welcome .lead {
-    margin-bottom: 20px;
-    font-size: 13px;
   }
 
   #home #choosePractice {
@@ -306,7 +255,7 @@
   }
 
   #home .hero-companion {
-    --home-mascot-size: clamp(86px, 27vw, 190px);
+    --home-mascot-size: clamp(76px, 26.5vw, 184px);
     padding-left: 0;
   }
 
@@ -327,13 +276,18 @@
     font-size: 11px;
   }
 
-  #home .mode-card {
-    min-height: 76px;
-    padding: 12px;
-  }
-
   #home .mode-card .icon {
     width: 16px;
     height: 16px;
   }
+
+  #home .home-practice-card:first-child .home-practice-actions {
+    margin-inline-start: 30px;
+  }
+}
+
+@media (max-width: 420px) {
+  #home .home-practice-actions { gap: 0 8px; }
+  #home .mode-card { align-items: flex-start; }
+  #home .mode-card .home-arrow { margin-top: 5px; }
 }

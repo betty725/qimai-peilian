@@ -9,12 +9,12 @@ const enCopy = {
   almanacGuide:'The birth-year movement is a traditional way to classify years in Chinese medicine. Choose everyday habits that suit your routine and how you feel.',
   birthCareSource:'Source · Suwen, Great Treatise on the Origin of Heaven',
 
-  birthPractice:'See how to practice today',
+  birthPractice:'Read today’s almanac',
   browseScrolls:'Browse scrolls',scrollTitle:'The 24 solar term scrolls',scrollPrev:'Previous',scrollNext:'Next',
   dayPillarSource:'Hong Kong Observatory · November 2026 day pillars',movementSource:'General Administration of Sport of China · Baduanjin',
-  toVitality:'View Kanshan’s vitality', toJournal:'Open today’s practice almanac', dailyTab:'Today’s practice almanac', constitutionTab:'Self check-in',
+  toVitality:'View Kanshan’s vitality', toJournal:'Open today’s practice almanac', dailyTab:'Today’s practice almanac', constitutionTab:'Self check-in', practiceDiaryTab:'Practice diary',
   skip:'Skip to today’s practice almanac',brand:'Qimai',back:'Back to practice',edition:'Solar terms & day pillars',
-  title:'Kanshan’s Rhythm Journal',intro:'Follow three movements inspired by today’s day pillar and collect the ten stem stamps with Kanshan.',termNow:'Solar term',
+  title:'Kanshan’s Rhythm Journal',intro:'Read today’s almanac with Kanshan and make room for a break, at work or on campus.',termNow:'Solar term',
   todayRead:'Seasonal phase',birthTerm:'Solar term at birth',birthMove:'Birth-year movement',
   culture:'The five phases inspire the movement themes. A day pillar cannot determine your constitution. Move within a comfortable range.',
   atlasKicker:'Meridians & points',atlasTitle:'Kanshan’s meridian map',atlasHint:'Choose a phase or tap a point on Kanshan.',
@@ -35,7 +35,7 @@ const birthAlmanac = byId('birth-almanac');
 if (location.hash === '#birth-almanac') birthAlmanac.open = true;
 let lang = new URL(location.href).searchParams.get('lang') === 'en' ? 'en' : 'zh';
 let today = todayInChina(), birthday = '', reading = getSeasonReading(today);
-let journal;
+let journal, birthOpenedFromJournal = false;
 let selected = pointForElement(reading.season.element), yaw = 0, model, modelFailed = false;
 const t = (zh,en) => lang === 'en' ? en : zh;
 const mapButton = byId('meridian-map');
@@ -202,9 +202,11 @@ function refreshDate() {
 }
 function clearError() {put('birth-error','');input.removeAttribute('aria-invalid');}
 input.min=MIN_DATE;input.max=today<MAX_DATE?today:MAX_DATE;
-byId('personalize').addEventListener('click',()=>{
+function openBirthday(fromJournal = false) {
+  birthOpenedFromJournal=fromJournal;
   refreshDate();input.value=birthday;clearError();modal.showModal();input.focus();
-});
+}
+byId('personalize').addEventListener('click',()=>openBirthday());
 byId('cancel-birth').addEventListener('click',()=>modal.close());
 input.addEventListener('input',clearError);
 byId('birth-form').addEventListener('submit',e=>{
@@ -217,6 +219,10 @@ byId('birth-form').addEventListener('submit',e=>{
     input.setAttribute('aria-invalid','true');input.focus();return;
   }
   birthday=value;renderSeason();journal?.render();modal.close();
+  if(birthOpenedFromJournal){
+    byId('daily-birth-note')?.focus();
+    return;
+  }
   birthAlmanac.open=true;
   if(location.hash!=='#birth-almanac')history.pushState(history.state,'','#birth-almanac');
   birthAlmanac.querySelector('summary').focus({preventScroll:true});
@@ -224,6 +230,7 @@ byId('birth-form').addEventListener('submit',e=>{
 });
 byId('clear-birth').addEventListener('click',()=>{
   birthday='';input.value='';clearError();reading=getSeasonReading(today);renderSeason();journal?.render();modal.close();
+  if(birthOpenedFromJournal)byId('daily-birth-note')?.focus();
 });
 byId('left-view').addEventListener('click',()=>model?.rotate(-30));
 byId('right-view').addEventListener('click',()=>model?.rotate(30));
@@ -236,8 +243,11 @@ try { savedMapOpen = localStorage.getItem(mapPreferenceKey) === 'true'; } catch 
 showMap(isMapLink() || savedMapOpen);
 
 // Load the journal independently so the original calendar and atlas stay usable.
-import('./journal.mjs?v=office-slides').then(({mountJournal}) => {
-  journal=mountJournal({language:()=>lang,date:todayInChina,onElement:openPoint});
+import('./journal.mjs?v=health-journal').then(({mountJournal}) => {
+  journal=mountJournal({
+    language:()=>lang,date:todayInChina,birth:()=>reading.birth,
+    onBirthday:()=>openBirthday(true),onElement:openPoint
+  });
 }).catch(() => {
   byId('daily').textContent=t('手记未能载入，请刷新后再试。','The journal did not load. Please refresh to try again.');
 });

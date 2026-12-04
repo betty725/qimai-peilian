@@ -23,34 +23,33 @@ hot.target = '_blank';
 hot.rel = 'noopener noreferrer';
 home.querySelector('.qs-topic').append(hot);
 
-const diaryHost = byId('practiceDiary');
-mountDiary(diaryHost, {surface:'journey'});
 const openDiary = document.createElement('a');
-openDiary.href = '?view=diary';
+openDiary.href = 'meridians.html#practiceDiary';
 openDiary.className = 'diary-shortcut';
 openDiary.textContent = '翻开练习日记';
-openDiary.addEventListener('click', event => {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  document.querySelector('.nav[data-page="journey"]').click();
-  const route = new URL(location.href);
-  route.searchParams.set('view','diary');
-  history.replaceState(history.state,'',route);
-  diaryHost.scrollIntoView({block:'start'});
-  diaryHost.focus({preventScroll:true});
-});
 home.querySelector('.qs-practice-row').append(openDiary);
 
 window.addEventListener('qimai-reminder-shown',bridge.refreshReminder);
 let resultDiary;
 window.addEventListener('qimai-practice-result',event=>{
-  const {noteId, autoReturn} = event.detail;
+  const {noteId, noteStored} = event.detail;
   const result = byId('zhihuResult');
   resultDiary?.destroy();
   resultDiary = undefined;
   result.replaceChildren();
-  result.hidden = !noteId || Boolean(autoReturn);
-  if (!result.hidden) resultDiary = mountDiary(result, {surface:'result', entryId:noteId});
+  result.hidden = !noteId;
+  if (!noteId) return;
+  if (noteStored) {
+    const url = new URL('meridians.html#practiceDiary', location.href);
+    url.searchParams.set('entry', noteId);
+    const link = document.createElement('a');
+    link.href = url.href;
+    link.className = 'text-button';
+    link.textContent = '在看山手记查看本次练习';
+    result.append(link);
+  } else {
+    resultDiary = mountDiary(result, {surface:'result', entryId:noteId});
+  }
 });
 document.addEventListener('visibilitychange',()=>{if (!document.hidden) bridge.refreshDaily();});
 const kind = byId('practiceKind');

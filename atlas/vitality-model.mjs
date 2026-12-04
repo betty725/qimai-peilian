@@ -1,6 +1,7 @@
+import { vitalityTracks } from './vitality-profile.mjs';
+
 // Game points for Kanshan's habit journal. The targets belong to each day's entry.
 const DAY_MS = 86400000;
-const organNames = ['heart', 'liver', 'spleen', 'lung', 'kidney'];
 const boundDailyPoints = points => Math.max(-5, Math.min(5, points));
 
 function clockMinutes(value) {
@@ -74,11 +75,11 @@ function meterAfter(current, points) {
   return Math.min(100, Math.max(0, current + points));
 }
 
-export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf, focusDays = new Map()) {
+export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf, focusDays = new Map(), profile = null) {
   const lastDay = dayNumber(asOf);
   const dates = new Set([...Object.keys(recordsByDay), ...practiceDays, ...focusDays.keys()]);
-  const organs = Object.fromEntries(organNames.map(name => [name, 50]));
-  let value = 50;
+  const organs = Object.fromEntries(vitalityTracks.map(name => [name, profile?.tracks.includes(name) ? 54 : 50]));
+  let value = profile?.value ?? 50;
   let recentSum = 0;
   let recentCount = 0;
   let today = dailyScore();
@@ -90,7 +91,7 @@ export function summarize(recordsByDay = {}, practiceDays = new Set(), asOf, foc
     const score = dailyScore(entry, practiceDays.has(date), focusDays.get(date));
     if (!score.count) continue;
     value = meterAfter(value, score.total);
-    const organ = organNames.includes(entry?.organ) ? entry.organ : 'heart';
+    const organ = vitalityTracks.includes(entry?.organ) ? entry.organ : 'heart';
     organs[organ] = meterAfter(organs[organ], score.parts.walk + score.parts.exercise);
     if (age === 0) today = score;
     if (age < 28) {

@@ -3,27 +3,30 @@
   const $=id=>document.getElementById(id);
   if(location.protocol==='file:') { $('fileWarning').hidden=false;return; }
   const D=QimaiData,P=QimaiProgress,Store=QimaiStore,Avatar=QimaiCompanion,Sound=QimaiSound;
-  const [{savePractice},{practiceCardArt},{mountWorkbuddyPet},{renderPracticeCardReward},{mountJourneyTraining},{mountWuliStage},{mountFormDraw,awardFormDraw},{mountFocusTimer,focusTimerEvent,formatFocusTime},{mountCircle,readCircleLink},panelLocale]=await Promise.all([
+  const [{savePractice},{practiceCardArt},{mountWorkbuddyPet},{renderPracticeCardReward},{mountJourneyTraining},{mountWuliStage},{mountFormDraw,awardFormDraw},{mountFocusTimer,focusTimerEvent,formatFocusTime},{mountCircle,readCircleLink},panelLocale,{createPracticeFeedback},{readPracticeVitalityChange}]=await Promise.all([
     import('./practice-diary.mjs'),import('./wushu/workbuddy-cards.mjs?v=ink-album'),import('./workbuddy-pet.mjs?v=strict-focus'),
-    import('./wushu/practice-card-reward.mjs'),import('./journey-training.mjs'),import('./wuli-stage.mjs?v=wuli-rewards'),
-    import('./wushu/form-draw.mjs'),import('./focus-timer.mjs?v=activity-panel'),import('./circle.mjs'),import('./panel-language.mjs?v=activity-panel')
+    import('./wushu/practice-card-reward.mjs'),import('./journey-training.mjs?v=journey-book'),import('./wuli-stage.mjs?v=wuli-rewards'),
+    import('./wushu/form-draw.mjs'),import('./focus-timer.mjs?v=activity-panel'),import('./circle.mjs'),import('./panel-language.mjs?v=practice-feedback'),
+    import('./practice-feedback.mjs'),import('./atlas/vitality-store.mjs?v=practice-feedback')
   ]);
+  const practiceFeedback=createPracticeFeedback($('practiceCheckIn'),$('practiceFeedback'));
   let panelLanguage='zh-CN';
   const panelText=(source,vars)=>panelLocale.translatePanelText(panelLanguage,source,vars);
   const poseEvaluator=QimaiCoach.createEvaluator();
   Sound.onStatus?.(message=>{$('voiceStatus').textContent=message;});
   let mode='seated',page='home',session=null,model=null,stream=null,cameraLoading=false;
-  let journeyTab='records';
+  let journeyTab='wuli';
   let frameId=0,lastAt=0,lastVideoTime=-1,lastModelAt=-1,lastInferenceTs=-1,feedback=null,feedbackCode='',feedbackSince=0,lastSpokenFeedback=0,cameraRequest=0,modelPromise=null;
   let inferencePending=false,lastCaptureAt=-1,lastResultAt=-1,observationEpoch=0;
   let toastTimer,cardLesson=null,resultSummary=null;
+  let requestingPractice=false,pendingFocusCheckIn='';
   const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
   const esc=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const getState=()=>Store.get();
   const cardSets={seated:D.seated.slice(0,3),standing:D.lessons.slice(0,3)};
   const journeyTraining=mountJourneyTraining($('collection'),{
     lessonsByMode:{seated:D.seated,standing:D.lessons},cardArt:practiceCardArt,
-    onPractice:lesson=>startPractice([lesson]),onDetails:lesson=>openCard(lesson.id),onMaster:openMasterCard
+    onPractice:lesson=>startPractice([lesson]),onDetails:lesson=>openCard(lesson.id),onMaster:openMasterCard,onOpen:drawPreviews
   });
   let pausedForDraw=null;
   const formDraw=mountFormDraw({
@@ -55,9 +58,9 @@
     onBreak:startLockedPractice,
     translate:(source,_english,vars)=>panelText(source,vars),
     getLanguage:()=>panelLanguage,
-    isPracticing:()=>!getState()||!!session?.focusBreakId,
+    isPracticing:()=>!getState()||!!session?.focusBreakId||!!pendingFocusCheckIn,
     onAlert:()=>{
-      clearTimeout(dailyReturnTimer);
+      if(requestingPractice&&!pendingFocusCheckIn)practiceFeedback.cancel();
       dismiss('activityDialog');dismiss('settingsDialog');
       pet.close();
       if(isWuliView())wuli.leave();
@@ -65,7 +68,7 @@
       Sound.chime();
     }
   });
-  const pet=mountWorkbuddyPet({onPractice:startNextCard,isPracticing:()=>!!session,onChime:()=>Sound.chime(),focusTimer,prepareAudio:()=>Sound.ensure()});
+  const pet=mountWorkbuddyPet({onPractice:startMicroPractice,isPracticing:()=>!!session||requestingPractice,onChime:()=>Sound.chime(),focusTimer,prepareAudio:()=>Sound.ensure()});
   const circle=mountCircle({
     progress:P,getState,transact:change,notify:toast,
     defaultStatus:()=>focusTimer.get().phase==='running'?'focus':'idle',
@@ -109,23 +112,21 @@
   function dismiss(id){if($(id).open) $(id).close();}
   function pageFromUrl(url){
     if(readCircleLink(url)!==null)return 'circle';
-    const view=url.searchParams.get('view');
-    if(view==='diary')return 'journey';
     const requested=url.searchParams.get('page');
     return Object.hasOwn(pageContexts,requested)?requested:'home';
   }
   function isWuliView(){return page==='journey'&&journeyTab==='wuli';}
-  function navigate(target,writeHistory=true,hash='',tab='records'){
+  function navigate(target,writeHistory=true,hash='',tab='wuli'){
     if(!Object.hasOwn(pageContexts,target))return;
     const wasWuli=isWuliView();
-    const showWuli=target==='journey'&&tab==='wuli';
-    const nextTab=showWuli?'wuli':'records';
+    const nextTab=tab==='records'?'records':'wuli';
+    const showWuli=target==='journey'&&nextTab==='wuli';
     if(writeHistory){
       const url=new URL(location.href);
       url.searchParams.delete('view');
       if(target==='home')url.searchParams.delete('page');
       else url.searchParams.set('page',target);
-      if(showWuli)url.searchParams.set('tab','wuli');
+      if(target==='journey'&&nextTab==='records')url.searchParams.set('tab','records');
       else url.searchParams.delete('tab');
       if(hash||target!==page||nextTab!==journeyTab)url.hash=hash;
       if(url.href!==location.href)history.pushState(history.state,'',url);
@@ -149,16 +150,24 @@
     window.scrollTo(0,0);render();
     if(target==='circle')circle.handleRoute(new URL(location.href));
     if(showWuli&&!wasWuli&&!session)wuli.enter();
+    if(target==='journey'&&!showWuli&&hash==='#movement-record')journeyTraining.open();
     if(hash)$(hash.slice(1))?.scrollIntoView({block:'start'});
   }
   function showPageFromUrl(url){
+    if(url.searchParams.get('view')==='diary'||url.hash==='#practiceDiary'){
+      const diary=new URL('meridians.html#practiceDiary',url);
+      const entry=url.searchParams.get('entry');
+      if(entry)diary.searchParams.set('entry',entry);
+      location.replace(diary.href);
+      return;
+    }
     if(url.hash==='#inlinePracticeAlbum'){
       url.searchParams.set('page','journey');
-      url.searchParams.delete('tab');
+      url.searchParams.set('tab','records');
       url.hash='movement-record';
       history.replaceState(history.state,'',url);
     }
-    if(url.searchParams.get('page')==='wuli'&&url.searchParams.get('view')!=='diary'){
+    if(url.searchParams.get('page')==='wuli'){
       url.searchParams.set('page','journey');
       url.searchParams.set('tab','wuli');
       history.replaceState(history.state,'',url);
@@ -173,29 +182,25 @@
       history.replaceState(history.state,'',url);
     }
     const target=pageFromUrl(url);
-    const tab=url.searchParams.get('view')==='diary'?'records':url.searchParams.get('tab');
-    navigate(target,false,'',tab);
+    const tab=url.hash==='#movement-record'?'records':url.searchParams.get('tab');
+    navigate(target,false,url.hash,tab);
     if(openPet&&!session){
       if(focusTimer.get().mode==='relaxed')location.replace('pet.html');
       else pet.open();
     }
-    const anchor=url.searchParams.get('view')==='diary'?$('practiceDiary'):$(url.hash.slice(1));
-    if(anchor&&!anchor.closest('[hidden]'))anchor.scrollIntoView({block:'start'});
   }
-  function listForMode(){return mode==='seated'?D.seated:D.lessons;}
-  function chosenLessons(){
-    const lessons=listForMode();
-    return mode==='standing'&&$('courseLength').value==='short'?lessons.slice(0,3):lessons;
+  function homePracticeButton(){
+    return $('modeChooser').querySelector('.mode-card[data-practice-mode="'+mode+'"]');
   }
   function deckProgress(cardMode){
     const lessons=cardSets[cardMode];
     const pending=lessons.filter(lesson=>!getState().cards[lesson.id]?.count);
     return {unlocked:lessons.length-pending.length,total:lessons.length,complete:!pending.length,next:pending[0]};
   }
-  function startNextCard(){
+  function startMicroPractice(){
     if(!getState())return;
-    const next=deckProgress(mode).next||cardSets[mode][0];
-    startPractice([next]);
+    const next=deckProgress('seated').next||D.seated[0];
+    startPractice([next],false,null,false,'',true);
   }
   function renderPracticeDeck(s){
     $('practiceDraw').hidden=s.demo||!!s.daily||!!s.focusBreakId;
@@ -217,20 +222,8 @@
     $('coinBalance').textContent=state.coins;$('profileLabel').textContent=state.name;
     const stats=P.stats(state);
     $('weekDays').textContent=stats.days;$('weekMinutes').textContent=stats.minutes;$('cardCount').textContent=Object.keys(state.cards).length;
-    if(page==='home'){
-      document.querySelectorAll('[data-mode]').forEach(button=>{const selected=button.dataset.mode===mode;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));});
-      $('courseKind').textContent=mode==='seated'?'坐姿 · 上半身改编练习':'站姿 · 易筋经';
-      $('courseTitle').textContent=mode==='seated'?'一椅松风':$('courseLength').value==='short'?'从三势开始':'十二势，连成一段时光';
-      $('courseDescription').textContent=mode==='seated'?'从合掌松肩到放松收势，跟着看山逐段舒展。':'从预备到收势，跟着刘看山逐段学习动作路径。';
-      $('courseDuration').textContent=chosenLessons().length+' 段 · 约 '+Math.max(1,Math.round(chosenLessons().reduce((n,l)=>n+l.steps.reduce((a,step)=>a+(mode==='standing'?QimaiMotion.duration(step)/1000+3:5),0)*D.rounds,0)/60))+' 分钟';
-      $('courseLengthWrap').hidden=mode==='seated';
-    }
     if(page==='journey'&&!isWuliView()){
       const count=Object.keys(state.cards).length;
-      $('route').innerHTML=D.milestones.map((item,index)=>{
-        const unlocked=count>=item.goal,claimed=state.claimed.includes(item.id);
-        return '<article class="route-stop '+(unlocked?'unlocked':'')+'"><div class="route-mark">'+icon(['leaf','journey','friends','spark'][index])+'</div><h3>'+item.name+'</h3><p>'+item.story+'</p><p>'+Math.min(count,item.goal)+' / '+item.goal+' 张动作卡 · '+item.coins+' 金币</p><button class="button '+(unlocked&&!claimed?'primary':'')+'" data-claim="'+item.id+'" '+(!unlocked||claimed?'disabled':'')+'>'+(claimed?'已收好奖励':unlocked?'领取奖励':'继续积累')+'</button></article>';
-      }).join('');
       $('collectionCount').textContent=count+' / '+(D.seated.length+D.lessons.length)+' 式';
       journeyTraining.render(state.cards);
     }
@@ -307,14 +300,16 @@
     try{await change(state=>{state.settings[key]=value;});}catch(_){}
     setSoundSettings();
   }
-  let openingDaily=false,dailyReturnTimer=0,dailyResultRoute=null;
+  let openingDaily=false,dailyResultRoute=null,dailyArrival=null;
   function returnToAtlas(route=dailyResultRoute){
-    clearTimeout(dailyReturnTimer);dailyResultRoute=null;
+    if(route&&route===dailyResultRoute&&dailyArrival)route.recordArrival(dailyArrival);
+    dailyResultRoute=null;
+    dailyArrival=null;
     if(route?.atlasOrigin){history.back();return;}
     location.replace('meridians.html#daily');
   }
   async function startDaily(source='home',guided=false){
-    if(session||openingDaily)return;
+    if(session||openingDaily||requestingPractice)return;
     openingDaily=true;
     try{
       const {dailySession}=await import('./daily-practice.mjs');
@@ -330,14 +325,40 @@
     }catch{return '';}
   }
   function startLockedPractice(id){
-    if(session?.saving)return;
+    if(session?.saving||requestingPractice)return;
     if(session)exitPractice(null,true);
     for(const dialog of document.querySelectorAll('dialog[open]:not(#focusBreakDialog)'))dialog.close();
-    startPractice([D.seated[0]],false,null,false,id);
+    startPractice([D.seated[0]],false,null,false,id,true);
   }
-  function startPractice(lessons,demo=false,daily=null,guided=false,focusBreakId=''){
-    if(session||!getState()) return;
+  function startPractice(lessons,demo=false,daily=null,guided=false,focusBreakId='',micro=false){
+    if(session||!getState()||requestingPractice)return;
     if(focusTimer.get().phase==='break'&&!focusBreakId){focusTimer.update();return;}
+    if(demo){beginPractice(lessons,demo,daily,guided,focusBreakId,micro);return;}
+    Sound.ensure();
+    requestingPractice=true;
+    pendingFocusCheckIn=focusBreakId;
+    QimaiReminder.setBusy(true);
+    dismiss('cardDialog');dismiss('resultDialog');
+    practiceFeedback.ask({
+      micro,
+      onStart:tightnessBefore=>{
+        requestingPractice=false;pendingFocusCheckIn='';
+        const focus=focusTimer.get();
+        if((focusBreakId && (focus.phase!=='break'||focus.cycleId!==focusBreakId)) ||
+          (!focusBreakId && focus.phase==='break')){
+          QimaiReminder.setBusy(false);focusTimer.update();return;
+        }
+        beginPractice(lessons,demo,daily,guided,focusBreakId,micro,tightnessBefore);
+        focusTimer.update();
+      },
+      onCancel:()=>{
+        requestingPractice=false;pendingFocusCheckIn='';
+        QimaiReminder.setBusy(false);focusTimer.update();
+      }
+    });
+    focusTimer.update();
+  }
+  function beginPractice(lessons,demo,daily,guided,focusBreakId,micro,tightnessBefore){
     if(isWuliView())wuli.leave();
     pet.close();
     dismiss('cardDialog');dismiss('resultDialog');dismiss('settingsDialog');dismiss('activityDialog');
@@ -346,21 +367,19 @@
     session={id:crypto.randomUUID(),startedAt:new Date().toISOString(),date:daily?.date||P.dayKey(),
       mode,scene:selectedDeskScene(),revision:0,lastCheckpoint:0,methods:new Set(),startedMoves:new Set(),lessons,demo,daily,index:0,phase:0,round:0,phaseElapsed:0,lessonElapsed:0,totalElapsed:0,
       stage:daily&&guided?'run':'prepare',stageElapsed:0,previousPose:'prayer',playing:true,aiOn:false,aiEligible:false,challenge:!!daily&&!guided,checkedSteps:0,completedSteps:0,hold:{elapsed:0,lastAt:null},goodMs:0,completed:[],coins:0,verifiedCount:0,
-      saving:false,lessonRecordId:crypto.randomUUID(),speed:1};
+      saving:false,lessonRecordId:crypto.randomUUID(),speed:1,tightnessBefore,micro};
     session.focusBreakId=focusBreakId;
     $('focusBreakCompletion').hidden=true;
     session.cardCollection=!demo&&!daily&&cardSets[mode].some(card=>lessons.some(lesson=>lesson.id===card.id));
     session.newCards=[];
     renderPracticeDeck(session);
     QimaiReminder.setBusy(demo?'demo':true);
-    $('tutorialLink').hidden=!!daily||!!focusBreakId;
-    $('skeleton').setAttribute('aria-label',daily?'摄像头实时识别的骨骼，动作调整提示显示在下方':'摄像头实时识别的骨骼，橙色关节表示需要调整');
-    document.querySelector('.skeleton-legend span:nth-child(2)').hidden=!!daily;
+    $('skeleton').setAttribute('aria-label',daily?'摄像头实时识别的镜像骨骼':'摄像头实时识别的镜像骨骼，橙色关节表示需要调整');
     $('practice').dataset.daily=String(!!daily);
     $('practice').hidden=false;$('previewBadge').hidden=!demo;
     $('siteNavShell').inert=true;document.querySelector('.workspace').inert=true;
     document.body.style.overflow='hidden';$('practice').scrollTop=0;$('exitPractice').focus({preventScroll:true});
-    $('cameraToggle').disabled=demo;$('cameraToggle').textContent='开启摄像头，检验动作';$('cameraPanel').hidden=false;$('freePracticeToggle').disabled=demo;
+    $('cameraToggle').disabled=demo;$('cameraToggle').textContent='开启摄像头';$('cameraPanel').hidden=demo;$('freePracticeToggle').disabled=demo;
     $('pausePractice').disabled=false;$('pausePractice').textContent='暂停';feedback=null;feedbackCode='';lastVideoTime=-1;lastModelAt=-1;lastAt=performance.now();drawSkeleton(null);
     setSoundSettings();Sound.ensure();Sound.start();
     updatePracticeUI(true);
@@ -395,6 +414,7 @@
       kind,mode:s.mode,method,scene:s.scene,title,pillar:s.daily?.pillar||'',seconds:Math.round(s.totalElapsed),moves,
       status:moves.every(move=>move.status==='verified'||move.status==='followed')?'complete':'partial',
       points:moves.filter(move=>move.status==='verified').length,coins:s.coins,
+      tightnessBefore:s.tightnessBefore,tightnessAfter:s.tightnessAfter,
       courseKey:[kind,s.mode,method,...s.lessons.map(move=>move.id)].join('/')
     });
     s.lastCheckpoint=s.totalElapsed;
@@ -409,15 +429,12 @@
     $('stepLabel').textContent='第 '+(s.index+1)+' / 3 式 · '+(prepare?'先看完整示范':s.challenge?'摄像头动作检验':'自由跟练');
     $('stepCue').textContent=step.cue;
     $('lessonTip').textContent=step.tip;
-    $('viewLabel').textContent='镜头位置：'+lesson.view;
-    $('coverageNote').textContent=lesson.coverage;
     $('phaseDots').innerHTML=s.lessons.map((_,i)=>'<span class="phase-dot '+(i<=s.index?'active':'')+'"></span>').join('');
     $('lessonQueue').innerHTML=s.lessons.map((item,i)=>'<span class="queue-item '+(i===s.index?'active':i<s.index?'done':'')+'">'+(i<s.index?'✓ ':'')+esc(item.name)+'</span>').join('');
     $('breathLabel').textContent='自然呼吸';
     $('breathToggleText').textContent='自然呼吸语音提醒';
     $('breathHelp').textContent='保持舒适幅度，按自己的节奏练习。';
     $('breathOrb').classList.remove('inhale');
-    $('recognitionStatus').textContent=s.challenge?'摄像头逐式检验，完成三式可收下'+d.stem+'字印。':'跟着看山完成三式，收下'+d.stem+'字印。';
     $('freePracticeToggle').textContent=s.challenge?'切换自由跟练':'从第一式重新开始动作检验';
     renderObservation();
     if(announce&&prepare)Sound.speak('先看'+lesson.name+'。'+step.cue);
@@ -426,8 +443,9 @@
   function currentLesson(){return session.lessons[session.index];}
   function currentStep(){return currentLesson().steps[session.phase];}
   const moveSeconds=()=>QimaiMotion.duration(currentStep(),mode==='seated')/1000;
-  const phaseSeconds=()=>mode==='seated'?D.phaseMs/1000:moveSeconds()+QimaiMotion.holdMs/1000;
-  const speechFinished=()=>!Sound.isSpeaking?.()||session.phaseElapsed>=phaseSeconds()+12;
+  const phaseSeconds=()=>session.micro?50/(currentLesson().steps.length*D.rounds):
+    mode==='seated'?D.phaseMs/1000:moveSeconds()+QimaiMotion.holdMs/1000;
+  const speechFinished=()=>session.micro||!Sound.isSpeaking?.()||session.phaseElapsed>=phaseSeconds()+12;
   function updatePracticeUI(announce=false){
     const s=session;if(!s) return;
     if(s.daily){updateDailyUI(announce);return;}
@@ -435,8 +453,6 @@
     $('practiceKind').textContent=(s.demo?'演示 · ':mode==='seated'?'坐姿改编 · ':'站姿易筋经 · ')+(s.stage==='prepare'?'预备':s.stage==='closing'?'收势':'第 '+(s.index+1)+' 段');
     $('practiceName').textContent=lesson.name;
     $('sessionProgress').textContent=(s.index+1)+' / '+s.lessons.length;
-    $('tutorialLink').href=lesson.reference?'reference.html#'+lesson.id:D.sources.find(x=>x[0]==='动作教学')?.[1]||'reference.html';$('tutorialLink').textContent=lesson.reference?'查看视频校对要领':'查看完整教学资料';
-    $('viewLabel').textContent='镜头位置：'+lesson.view;$('coverageNote').textContent=lesson.coverage||'观察上半身可见关键点；遮挡时暂停判定。';
     $('lessonTip').textContent='本步要领：'+(step.tip||QimaiCoach.tip(step.check));
     $('stepLabel').textContent=s.stage==='prepare'?'预备 · 找到舒适的位置':s.stage==='closing'?'收势 · 放松回落':'第 '+(s.round+1)+' 遍 · 步骤 '+(s.phase+1)+' / 4';
     let cue=s.stage==='prepare'?('跟随示范，'+step.cue):s.stage==='closing'?'缓缓放下双手，回到自然呼吸':step.cue;
@@ -448,7 +464,6 @@
     $('breathHelp').textContent=mode==='standing'?'参考视频采用自然呼吸；开启后随动作口令提醒。动作以舒适为度。':'默认自然呼吸，可选提示仅作节奏参考。动作以舒适为度。';
     $('breathOrb').classList.toggle('inhale',settings.breath&&breath.includes('吸气'));
     $('phaseDots').innerHTML=lesson.steps.map((_,i)=>'<span class="phase-dot '+(i<=s.phase?'active':'')+'"></span>').join('');
-    $('recognitionStatus').textContent=s.demo?'演示播放 · 不读取摄像头，不计通关':s.challenge&&lesson.ai?'关键动作检验 · 到位确认后，示范与口令完成再衔接':'自由跟练 · 显示动作反馈，不记录 AI 通关';
     $('freePracticeToggle').textContent=s.challenge?'仅跟练，不判定通关':'开启逐步通关，从本式重新开始';
     renderObservation();
     $('lessonQueue').innerHTML=s.lessons.map((item,i)=>'<span class="queue-item '+(i===s.index?'active':i<s.index?'done':'')+'">'+(i<s.index?'✓ ':'')+esc(item.name)+'</span>').join('');
@@ -457,57 +472,35 @@
     }
     if(announce&&s.stage==='closing')Sound.speak(cue);
   }
-  function resetHold(){observationEpoch++;poseEvaluator.reset();if(session){if(session.daily){session.daily.evaluator.reset();session.daily.progress=0;}session.hold={elapsed:0,lastAt:null};session.goodMs=0;}renderHold();}
-  function renderHold(){
-    const s=session,value=s?.goodMs||0,limit=QimaiCoach.holdMs;
-    if(s?.daily){
-      const percent=Math.round(100*s.daily.progress);
-      $('holdValue').textContent=percent+'%';
-      $('holdFill').style.width=percent+'%';
-      $('holdProgress').setAttribute('aria-valuenow',String(percent));
-      $('holdProgress').setAttribute('aria-valuemax','100');
-      $('holdLabel').textContent=!s.playing?'已暂停':!s.challenge?'自由跟练':!s.aiOn?'等待摄像头':s.stage==='prepare'?'先看动作':'本式动作进度';
-      return;
+  function resetHold(){
+    observationEpoch++;
+    poseEvaluator.reset();
+    if(!session)return;
+    if(session.daily){
+      session.daily.evaluator.reset();
+      session.daily.progress=0;
     }
-    $('holdValue').textContent=(value/1000).toFixed(1)+' / '+(limit/1000).toFixed(1)+' 秒';
-    $('holdFill').style.width=(value/limit*100)+'%';$('holdProgress').setAttribute('aria-valuenow',String(Math.round(value)));
-    $('holdProgress').setAttribute('aria-valuemax',String(limit));
-    $('holdLabel').textContent=!s?.playing?'已暂停 · 继续后重新确认':s?.demo?'演示不计通关':!s?.challenge?'自由跟练 · 不计通关':!s?.aiOn?'等待摄像头':s.stage!=='run'?'准备入镜':s.hold.complete?'关键动作已识别 · 等待示范与口令衔接':s.hold.recovering?'短暂抖动 · 进度已保留':feedback?.ready?'动作到位 · 正在确认':'调整到位后开始确认';
+    session.hold={elapsed:0,lastAt:null};
+    session.goodMs=0;
   }
   function renderObservation(){
-    const s=session;if(!s)return;
-    let title='准备好后，开启动作观察',message='动作到位约 1.2 秒完成确认，示范与口令结束后衔接下一步。',badge='等待开启';
-    if(s.demo){title='先看看刘看山怎么做';message='演示只展示动作路径，不读取摄像头，也不计入通关。';badge='动作演示';}
-    else if(!s.playing){title='已暂停，放松一下';message='继续后重新观察动作，确认到位后自动继续。';badge='已暂停';}
-    else if(cameraLoading){title='正在准备摄像头';message='首次加载本机识别模型，请稍候。';badge='正在开启';}
+    const s=session;
+    $('skeletonStage').hidden=!s?.aiOn;
+    if(!s||s.demo)return;
+    $('cameraActions').hidden=s.stage==='closing'||(!s.daily&&!s.aiOn&&!s.challenge);
+    let message='开启后可查看本机识别的骨骼。';
+    if(cameraLoading)message='正在准备摄像头，请稍候。';
+    else if(!s.playing)message='练习已暂停。';
     else if(s.aiOn){
-      title=feedback?.ready?(s.hold.complete?'本步已到位，准备下一步':'关键动作已识别，正在确认'):feedback?.tracking?'跟着要领，完成当前动作':'先让头肩清晰入镜';
-      message=feedback?.message||'等待新的摄像头画面。';badge=feedback?.ready?'已到位':feedback?.tracking?'调整中':'等待入镜';
-    }
-    else if(!s.challenge){title='按自己的节奏跟练';message='可以开启摄像头查看动作反馈；自由跟练不记录 AI 通关。';badge='自由跟练';}
-    if(s.daily){
-      if(s.playing&&!cameraLoading){
-        if(!s.challenge){title='跟着看山练三式';message='跟随左侧示范，在舒适的幅度内完成动作。需要休息时可暂停。';badge='自由跟练';}
-        else if(!s.aiOn){title='开启摄像头，开始本式检验';message=s.daily.cameraError||'让头、双肩、手肘、双手和腰部进入画面。';}
-        else if(s.stage==='prepare'){title='先看动作示范';message=currentStep().cue;badge='准备中';}
-        else if(feedback?.tracking){title='跟着看山做'+currentLesson().name;message=feedback.message;badge='动作观察中';}
-      }
-    }
-    $('feedbackTitle').textContent=title;
-    if($('cameraFeedback').textContent!==message)$('cameraFeedback').textContent=message;
-    $('trackingBadge').textContent=badge;
-    $('cameraPanel').classList.toggle('ready',!!(s.playing&&s.aiOn&&feedback?.ready));
-    $('cameraPanel').classList.toggle('adjust',!!(s.playing&&s.aiOn&&feedback?.tracking&&!feedback?.ready));
-    const checks=s.aiOn&&s.playing?feedback?.checks||[]:[];
-    $('poseChecklistCount').textContent=checks.length?feedback.passed+' / '+feedback.total+' 项关键动作已识别':'等待识别';
-    const html=checks.length?checks.map(item=>'<li class="'+(item.ready?'passed':item.unknown?'unknown':'needs-adjust')+'"><span class="check-mark">'+(item.ready?'✓':item.unknown?'?':'·')+'</span><span>'+esc(item.label)+'</span><small>'+esc(item.actual||'')+'</small></li>').join(''):'<li>入镜后显示各项动作完成情况</li>';
-    const checklist=s.daily?s.lessons.map((item,i)=>'<li class="'+(i<s.index&&s.challenge?'passed':i===s.index?'needs-adjust':'unknown')+'"><span class="check-mark">'+(i<s.index&&s.challenge?'✓':'·')+'</span><span>'+esc(item.name)+'</span><small>'+(i<s.index?(s.challenge?'已通过':'已跟练'):i===s.index?'当前动作':'待练')+'</small></li>').join(''):html;
-    if(s.daily)$('poseChecklistCount').textContent=s.challenge?s.verifiedCount+' / 3 式已通过':s.completed.length+' / 3 式已跟练';
-    if($('poseChecklist').innerHTML!==checklist)$('poseChecklist').innerHTML=checklist;
-    $('cameraPlaceholder').hidden=!!(s.aiOn&&feedback?.tracking&&s.playing);
-    $('cameraPlaceholderTitle').textContent=s.demo?'正在观看示范':s.aiOn?'调整镜头，让本步需要的关节入镜':'让刘看山看见你的动作';
-    $('cameraPlaceholderText').textContent=s.demo?'亲自练习时，这里显示你的实时骨骼':s.aiOn?(mode==='seated'?'让头、肩、肘和双手完整入镜；不需要拍到双腿':'上肢动作看清头肩肘手；弓步、下蹲和前屈需拍到髋腿'):'开启摄像头后，这里会显示你的骨骼轮廓';
-    renderHold();
+      const framing=s.daily?'请正对镜头，让头、双肩、手肘、双手和腰部入镜。':
+        mode==='seated'?'请让头、双肩、手肘和双手入镜。':'请后退一点，让身体完整入镜。';
+      if(s.daily&&s.stage==='prepare')message='先看完整示范，再开始本式。';
+      else if(s.challenge&&s.hold.complete&&feedback?.ready)message='动作已到位，准备下一步。';
+      else message=feedback?.message||framing;
+    }else if(s.daily?.cameraError)message=s.daily.cameraError;
+    else if(s.challenge)message='开启摄像头后开始动作检验。';
+    const cue=$('cameraFeedback');
+    if(cue.textContent!==message)cue.textContent=message;
   }
   function watchDailyFrames(s,video,request){
     if(!s.daily||!video.requestVideoFrameCallback)return;
@@ -530,7 +523,7 @@
     stream=null;$('video').srcObject=null;
     if(session){session.aiOn=false;session.aiEligible=false;if(!session.daily)session.challenge=false;}
     feedback=null;resetHold();drawSkeleton(null);
-    $('cameraToggle').disabled=!!session?.demo;$('cameraToggle').textContent='开启摄像头，检验动作';renderObservation();
+    $('cameraToggle').disabled=!!session?.demo;$('cameraToggle').textContent='开启摄像头';renderObservation();
   }
   async function toggleCamera(){
     if(!session||session.demo||cameraLoading)return;
@@ -564,7 +557,7 @@
         stopCamera();toast('AI 反馈未开启。'+message);
       }
     }finally{
-      if(request===cameraRequest){cameraLoading=false;$('cameraToggle').disabled=!!session?.demo;if(!stream)$('cameraToggle').textContent='开启摄像头，检验动作';renderObservation();}
+      if(request===cameraRequest){cameraLoading=false;$('cameraToggle').disabled=!!session?.demo;if(!stream)$('cameraToggle').textContent='开启摄像头';renderObservation();}
     }
   }
   function drawSkeleton(landmarks){
@@ -718,9 +711,9 @@
     else if(s.stage==='closing')points=QimaiMotion.interpolate(D.poses[s.previousPose],D.poses[mode==='standing'?'ready':'close'],Math.min(1,s.stageElapsed/5),mode==='seated');
     else points=QimaiMotion.sample(s.previousPose,currentStep(),Math.min(1,s.phaseElapsed/moveSeconds()),mode==='seated');
     Avatar.draw($('practiceAvatar'),points,getState().equipped,{seated:mode==='seated',active:s.stage==='run',practice:true,pose:target,time:now,handPose:s.stage==='prepare'?QimaiMotion.handState(mode==='standing'?'ready':'rest',{pose:currentStep().pose},Math.min(1,s.stageElapsed/5)):s.stage==='closing'?QimaiMotion.handState(s.previousPose,{pose:mode==='standing'?'ready':'close'},Math.min(1,s.stageElapsed/5)):QimaiMotion.handState(s.previousPose,currentStep(),Math.min(1,s.phaseElapsed/moveSeconds()))});
-    const fraction=s.challenge&&currentLesson().ai?Math.min(1,s.goodMs/QimaiCoach.holdMs):Math.min(1,s.phaseElapsed/5);
+    const fraction=s.challenge&&currentLesson().ai?Math.min(1,s.goodMs/QimaiCoach.holdMs):Math.min(1,s.phaseElapsed/phaseSeconds());
     const done=s.stage==='closing'?s.lessons.length*8:s.index*8+s.round*4+s.phase+fraction;
-    $('sessionBar').style.width=Math.min(100,done/(s.lessons.length*8)*100)+'%';renderHold();
+    $('sessionBar').style.width=Math.min(100,done/(s.lessons.length*8)*100)+'%';
     frameId=requestAnimationFrame(tick);
   }
   function advancePhase(){
@@ -788,22 +781,37 @@
     const finished=!s.demo&&s.completed.length===s.lessons.length;
     const verified=finished&&s.completed.every(move=>move.verified);
     const earnedStamp=Boolean(s.daily&&finished);
-    const newStem=earnedStamp&&s.daily.book.earn(s.daily.date,verified);
+    if(earnedStamp)s.daily.book.earn(s.daily.date,verified);
     const noteId=checkpoint(s,true);
     const focusResult=finished&&s.focusBreakId?focusTimer.complete(s.focusBreakId,s.date):null;
-    resultSummary={noteId,daily:!!s.daily,date:s.date,verified,demo:s.demo,completed:s.completed,coins:s.coins,seconds:s.totalElapsed,mode:s.mode,newCards:s.newCards,at:new Date(),name:getState().name};
-    resultSummary.autoReturn=Boolean(earnedStamp&&s.noteStored&&s.daily.book.writable&&
-      s.daily.recordArrival({...resultSummary,source:s.daily.source}));
+    const report={noteId,daily:!!s.daily,date:s.date,verified,demo:s.demo,completed:s.completed,coins:s.coins,seconds:s.totalElapsed,
+      mode:s.mode,newCards:s.newCards,at:new Date(),name:getState().name,tightnessBefore:s.tightnessBefore};
+    resultSummary=report;
+    dailyArrival=s.daily&&s.noteStored&&(earnedStamp&&s.daily.book.writable||!finished&&noteId)
+      ? {date:s.date,noteId,verified,source:s.daily.source,partial:!finished} : null;
+    const vitality=(s.demo?Promise.resolve(null):readPracticeVitalityChange(noteId,focusResult?.credited?s.focusBreakId:'')).then(points=>{
+      report.vitalityChange=points;
+      return points;
+    }).catch(()=>null);
+    practiceFeedback.show({
+      before:s.tightnessBefore,vitality,
+      onScore:score=>{
+        if(s.tightnessAfter===score)return;
+        s.tightnessAfter=score;report.tightnessAfter=score;checkpoint(s,true);
+      },
+      onMeasure:estimate=>{report.rom={...report.rom,[estimate.movement]:estimate};}
+    });
     $('resultEyebrow').textContent=s.demo?'动作演示结束':'今天的练习已收好';
     $('resultTitle').textContent=s.demo?'已经看过，可以亲自试一试。':'给这份认真一个拥抱。';
-    $('resultDetail').textContent=s.demo?'角色已展示本次课程的动作路径。':'完成 '+s.completed.length+' 段练习，其中 '+s.verifiedCount+' 段完成动作要点观察。';
+    $('resultDetail').textContent=s.demo?'角色已展示本次课程的动作路径。':
+      finished?'完成 '+s.completed.length+' 段练习，其中 '+s.verifiedCount+' 段完成动作要点观察。':'本次提前收势，已完成 '+s.completed.length+' 段。';
     $('earnedCoins').textContent=s.coins;$('earnedCards').textContent=s.demo?'演示':s.completed.length;$('earnedTime').textContent=s.demo?'演示':(s.totalElapsed/60).toFixed(1);
     $('resultCards').innerHTML=s.completed.map(item=>'<span class="result-card">'+esc(item.name)+'</span>').join('');
-    $('resultHint').textContent=s.demo?'演示用于查看路线。亲自完成练习后可以获得金币和动作卡。':'每式每日首次完成可得金币。到山间旅程领取里程奖励，或给伙伴挑一件装扮。';
-    $('resultVitality').hidden=!focusResult?.credited;
+    $('resultHint').textContent=s.demo?'演示用于查看路线。亲自完成练习后可以获得金币和动作卡。':'每式每日首次完成可得金币，可以用来给伙伴挑一件装扮。';
+    $('resultVitality').hidden=s.demo;
     if(focusResult?.completed){
       $('resultEyebrow').textContent='番茄短练完成';
-      $('resultHint').textContent=focusResult.credited?'气血锻炼积分 +2。下一轮专注已开始。':'下一轮专注已开始。浏览器暂未保存本轮气血积分。';
+      $('resultHint').textContent=focusResult.credited?'本轮番茄跟练已记录。下一轮专注已开始。':'下一轮专注已开始。浏览器暂未保存本轮气血积分。';
     }
     dailyResultRoute=s.daily;
     $('dailyReturn').hidden=!s.daily;
@@ -819,18 +827,14 @@
     $('earnedCoins').parentElement.hidden=!!s.daily;
     if(s.daily){
       $('resultEyebrow').textContent=s.daily.date+' · '+s.daily.pillar+'日';
-      $('resultTitle').textContent=earnedStamp?(newStem?'点亮了'+s.daily.stem+'字印':'三式完成，'+s.daily.stem+'字印已在册'):'三式示范结束';
-      $('resultDetail').textContent=verified?'摄像头已依次确认三个动作。':'完成三式自由跟练。';
+      $('resultTitle').textContent=earnedStamp?'今日三式完成':'本次日柱小练已结束';
+      if(earnedStamp)$('resultDetail').textContent=verified?'摄像头已依次确认三个动作。':'完成三式自由跟练。';
       if(earnedStamp){
-        const stamp=s.daily.book.writable?'今日印已存入本机的十干印册。':'今日印暂留在本页。';
-        $('resultHint').textContent=stamp+(resultSummary.autoReturn?'':s.noteStored?'你可以在下方整理日记，再手动返回印册。':'本次日记暂留在本页，请先复制，再返回印册。');
+        $('resultHint').textContent=s.noteStored?'练习已记入看山手记。':'本次日记暂留在本页，请先复制，再返回今日日签。';
       }else $('resultHint').textContent='';
     }
-    window.dispatchEvent(new CustomEvent('qimai-practice-result',{detail:{...resultSummary,source:s.daily?.source||'course'}}));
+    window.dispatchEvent(new CustomEvent('qimai-practice-result',{detail:{...resultSummary,noteStored:s.noteStored===true,source:s.daily?.source||'course'}}));
     $('resultDialog').showModal();
-    if(resultSummary.autoReturn){
-      dailyReturnTimer=setTimeout(()=>returnToAtlas(s.daily),1200);
-    }
     if(s.daily?earnedStamp:(!s.demo&&s.completed.length))QimaiReminder.complete();else QimaiReminder.setBusy(false);
     render();
     if(isWuliView())wuli.enter();
@@ -847,6 +851,7 @@
     if(!session)return;
     const s=session;
     if(s.saving){toast('正在保存这段练习，请稍候');return;}
+    if(!forFocus&&!s.focusBreakId&&!s.demo&&s.totalElapsed>0){finishPractice();return;}
     const noteId=checkpoint(s,true);
     const noteHint=noteId?(s.noteStored?'本次已记入练习日记。':'本次日记暂留在本页，可从山间旅程打开并复制。'):'';
     cancelAnimationFrame(frameId);Sound.stop();stopCamera();session=null;$('practice').hidden=true;
@@ -858,18 +863,18 @@
         s.daily.recordArrival({date:s.date,source:s.daily.source,noteId,partial:true})))){
         returnToAtlas(s.daily);return;
       }
-      render();toast(noteHint||'本次日柱小练已结束。');($('homeDaily')||$('startCourse')).focus({preventScroll:true});return;
+      render();toast(noteHint||'本次日柱小练已结束。');($('homeDaily')||homePracticeButton()).focus({preventScroll:true});return;
     }
     if(s.completed.length&&!s.demo)QimaiReminder.complete();else QimaiReminder.setBusy(false);
     const cardHint=s.newCards.length?`已点亮 ${s.newCards.length} 张新招式卡。`:'';
     toast([cardHint,noteHint].filter(Boolean).join(' ')||'本次练习已结束，可以随时再出发。');
     render();
-    $(isWuliView()?'wuliTitle':page==='journey'?'movement-record':'startCourse').focus({preventScroll:true});
+    (isWuliView()?$('wuliTitle'):page==='journey'?$('movement-record'):homePracticeButton()).focus({preventScroll:true});
     focusTimer.update();
   }
   function showJourneyCollection(){
     dismiss('resultDialog');
-    navigate('journey',true,'#movement-record');
+    navigate('journey',true,'#movement-record','records');
     $('movement-record').focus({preventScroll:true});
   }
   function downloadReport(){
@@ -883,7 +888,14 @@
     x.fillStyle='#b1904f';x.font='bold 35px sans-serif';x.fillText(r.daily?(r.verified?'日柱三式 · 动作检验已通过':'日柱三式 · 自由跟练'):r.demo?'演示完成':r.completed.length+' 段练习  ·  '+(r.seconds/60).toFixed(1)+' 分钟  ·  '+r.coins+' 金币',70,320);
     x.font='23px sans-serif';x.fillStyle='#5e7da2';
     r.completed.forEach((item,i)=>x.fillText('✓ '+item.name,70+(i%2)*390,390+Math.floor(i/2)*55));
-    x.font='19px sans-serif';x.fillStyle='#91a5bc';x.fillText(r.demo?'演示数据，不计入练习记录。':'记录本次跟练与基础动作观察，继续按舒适节奏练习。',70,805);
+    x.font='19px sans-serif';x.fillStyle='#34493e';
+    if(Number.isInteger(r.tightnessAfter))x.fillText('主观肩颈紧绷度 '+r.tightnessBefore+' → '+r.tightnessAfter+' / 10',70,727);
+    if(Number.isFinite(r.vitalityChange))x.fillText('本次气血养成积分 '+(r.vitalityChange>=0?'+':'')+r.vitalityChange,480,727);
+    const degrees=reading=>reading==null?'—':reading+'°';
+    if(r.rom?.neck)x.fillText('颈椎侧屈 左 '+degrees(r.rom.neck.left)+' / 右 '+degrees(r.rom.neck.right)+' · AAOS 参考 0°–45°',70,757);
+    if(r.rom?.shoulder)x.fillText('肩关节外展 左 '+degrees(r.rom.shoulder.left)+' / 右 '+degrees(r.rom.shoulder.right)+' · AAOS 参考 0°–180°',70,784);
+    x.font='16px sans-serif';x.fillStyle='#536c61';
+    x.fillText(r.demo?'演示数据，不计入练习记录。':'角度为本机二维估计。画面不上传，仅供日常健康参考，非医疗诊断。',70,824);
     c.toBlob(blob=>{
       if(!blob){toast('图片生成失败，请重试');return;}
       const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='气脉陪练4.8-练习战报.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -900,17 +912,19 @@
     const button=event.target.closest('button');if(!button)return;
     try{
       if(button.dataset.page)navigate(button.dataset.page);
-      if(button.dataset.mode){mode=button.dataset.mode;render();}
       if(button.dataset.close)dismiss(button.dataset.close);
       if(button.dataset.buy){await change(state=>P.purchase(state,button.dataset.buy));toast('伙伴的新装扮已保存');}
-      if(button.dataset.claim){const coins=await change(state=>P.claim(state,button.dataset.claim));toast('收下 '+coins+' 枚旅程金币');Sound.chime();}
       if(button.dataset.cheer){await change(state=>{const group=P.activeGroup(state),key=P.dayKey()+':'+button.dataset.cheer;if(!group.cheers.includes(key))group.cheers.push(key);});toast('这份鼓励已记在本机，见面时也告诉 TA 吧');}
     }catch(_){}
   });
-  $('choosePractice').addEventListener('click',()=>{$('modeChooser').scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});document.querySelector('[data-mode="'+mode+'"]')?.focus({preventScroll:true});});
-  $('courseLength').addEventListener('change',render);
-  $('startCourse').addEventListener('click',()=>startPractice(chosenLessons()));
-  $('previewCourse').addEventListener('click',()=>startPractice(chosenLessons(),true));
+  $('choosePractice').addEventListener('click',startMicroPractice);
+  $('modeChooser').addEventListener('click',event=>{
+    const button=event.target.closest('button[data-practice-mode]');
+    if(!button)return;
+    const seated=button.dataset.practiceMode==='seated';
+    const lessons=seated?D.seated:$('courseLength').value==='short'?D.lessons.slice(0,3):D.lessons;
+    startPractice(lessons,button.hasAttribute('data-practice-demo'));
+  });
   $('practiceCard').addEventListener('click',()=>{if(cardLesson)startPractice([cardLesson]);});
   $('exitPractice').addEventListener('click',exitPractice);$('pausePractice').addEventListener('click',pausePractice);
   $('completeFocusBreak').addEventListener('click',()=>{
@@ -944,14 +958,14 @@
   window.addEventListener('qimai-start-daily',event=>startDaily(event.detail?.source==='reminder'?'reminder':'home'));
   window.addEventListener('qimai-start-practice',()=>{
     dismiss('settingsDialog');dismiss('activityDialog');dismiss('resultDialog');
-    startPractice(mode==='seated'?D.seated:D.lessons.slice(0,3));
+    startMicroPractice();
   });
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)checkpoint(session,true);
     if(document.hidden&&session?.playing&&!session.saving){session.playing=false;resetHold();feedback=null;drawSkeleton(null);renderObservation();Sound.stop();$('pausePractice').textContent='继续练习';}
     if(!document.hidden)drawIdle();
   });
-  window.addEventListener('pagehide',()=>{wuli.leave();checkpoint(session,true);clearTimeout(dailyReturnTimer);Sound.stop();stopCamera();cancelAnimationFrame(frameId);});
+  window.addEventListener('pagehide',()=>{wuli.leave();checkpoint(session,true);Sound.stop();stopCamera();cancelAnimationFrame(frameId);});
   window.addEventListener('pageshow',event=>{
     if(event.persisted&&isWuliView()&&!session)wuli.enter();
     if(event.persisted&&session?.daily){
@@ -968,7 +982,7 @@
   window.addEventListener('popstate',()=>showPageFromUrl(new URL(location.href)));
   window.addEventListener('hashchange',()=>{
     const url=new URL(location.href);
-    if(readCircleLink(url)!==null)showPageFromUrl(url);
+    if(readCircleLink(url)!==null||['#practiceDiary','#movement-record','#inlinePracticeAlbum'].includes(url.hash))showPageFromUrl(url);
   });
   $('sources').innerHTML=D.sources.map(([label,url])=>'<p><a target="_blank" rel="noopener" href="'+url+'">'+label+' · 国家体育总局</a></p>').join('');
   try{
@@ -983,6 +997,11 @@
       history.replaceState(history.state,'',route);
       showPageFromUrl(route);
       focusTimer.startBreak();
+    }else if(route.searchParams.get('practice')==='micro'){
+      route.searchParams.delete('practice');
+      history.replaceState(history.state,'',route);
+      showPageFromUrl(route);
+      startMicroPractice();
     }else if(route.searchParams.get('practice')==='daily'){
       const source=route.searchParams.get('from')==='atlas'?'atlas':'home';
       const guided=route.searchParams.get('mode')==='guided';

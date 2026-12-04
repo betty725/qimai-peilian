@@ -127,8 +127,8 @@
 .qd-diary .qd-include { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--qd-muted); cursor: pointer; }
 .qd-diary .qd-include input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--qd-accent); }
 @media (min-width: 800px) {
-  .qd-diary[data-diary-surface="journey"] .qd-history { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 15px; }
-  .qd-diary[data-diary-surface="journey"] .qd-entry { padding: 16px 19px; }
+  .qd-diary:is([data-diary-surface="journey"], [data-diary-surface="journal"]) .qd-history { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 15px; }
+  .qd-diary:is([data-diary-surface="journey"], [data-diary-surface="journal"]) .qd-entry { padding: 16px 19px; }
 }
 @media (max-width: 650px) {
   .qd-diary select, .qd-diary textarea { font-size: 16px; }

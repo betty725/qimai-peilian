@@ -1,7 +1,10 @@
 import { listNotes, updateNote, storageMode } from '../practice-diary.mjs';
 import { questions } from './questions.mjs';
+import { readHealthImports, healthImportKey } from '../atlas/health-import.mjs?v=health-journal';
+import { readVitalityRecords, vitalityRecordPrefix } from '../atlas/vitality-store.mjs?v=health-journal';
+import { chineseDate, mountDiaryCalendar } from './diary-calendar.mjs';
 
-const publicDaily = 'https://betty725.github.io/qimai-peilian/?practice=daily';
+const publicDaily = 'https://qimai-peilian-kanshan.moltendhole16.chatgpt.site/?practice=daily';
 const moveLabels = {verified:'观察通过', followed:'已跟练', partial:'练了一部分', unstarted:'未开始'};
 const number = value => Math.max(0, Math.floor(Number(value) || 0));
 const points = note => note.moves.filter(move => move.status === 'verified').length;
@@ -113,9 +116,11 @@ const template = `
   </div>`;
 
 export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''} = {}) {
-  const isHistory = surface === 'journey';
+  const isHistory = surface === 'journey' || surface === 'journal';
+  const isCalendar = surface === 'journal';
   const writes = new Map();
   let selected = entryId, notes = [], activeTopic = '', local = false, version = 0, closed = false;
+  let dateSelected = '', health = {}, dailyLog = {};
   let replaceText = '', lastEditor = '', lastOptions = '';
   host.classList.add('qd-diary');
   host.dataset.diarySurface = surface;
@@ -129,18 +134,39 @@ export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''}
   const copy = find('.qd-copy'), compose = find('.qd-compose');
   const copyHint = copyState.textContent;
   const include = find('.qd-include input'), manual = find('.qd-manual');
+  let calendar, dayOverview;
+  if (isCalendar) {
+    const toolbar = document.createElement('div');
+    toolbar.className = 'qd-heading-tools';
+    toolbar.innerHTML = '<button type="button" data-health-import aria-haspopup="dialog">导入健康数据</button><a href="#vProjection">本周总结</a>';
+    find('.qd-device').replaceWith(toolbar);
+    const calendarHost = document.createElement('div');
+    calendarHost.className = 'qd-calendar';
+    dayOverview = document.createElement('section');
+    dayOverview.className = 'qd-day-overview';
+    dayOverview.hidden = true;
+    dayOverview.innerHTML = '<h3></h3><dl class="qd-health-values"></dl><p class="qd-day-empty">这天没有站内练习。</p>';
+    empty.before(calendarHost, dayOverview);
+    calendar = mountDiaryCalendar(calendarHost, date => {
+      void flush(selected);
+      dateSelected = date;
+      selected = notes.find(note => note.date === date)?.id || '';
+      calendar.setSelected(date);
+      render();
+    });
+  }
   function clearCopy() {
     copyState.textContent = copyHint;
     manual.hidden = true;
     manual.value = '';
   }
   include.addEventListener('change', clearCopy);
-  find('.qd-heading h2').textContent = isHistory ? '我的练习日记' : '本次练习日记';
+  find('.qd-heading h2').textContent = isCalendar ? '练习日记' : isHistory ? '我的练习日记' : '本次练习日记';
   find('.qd-history').hidden = !isHistory;
   const explore = find('.qd-empty-topics');
   for (const question of questions) {
     topics.add(new Option(question.title, String(question.id)));
-    if (isHistory) {
+    if (isHistory && !isCalendar) {
       const item = document.createElement('li'), link = document.createElement('a');
       link.textContent = question.title;
       link.href = question.url;
@@ -158,6 +184,41 @@ export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''}
     return edits ? mergePatch(mergePatch(note, edits.sending), edits.pending) : note;
   }
   const current = () => view(notes.find(note => note.id === selected));
+
+  function updateHealth() {
+    if (!isCalendar) return;
+    health = readHealthImports();
+    try { dailyLog = readVitalityRecords(); }
+    catch { dailyLog = {}; }
+    const days = new Set([...Object.keys(health), ...notes.map(note => note.date)]);
+    for (const [date, entry] of Object.entries(dailyLog)) {
+      if (Number.isFinite(entry.sleepHours)) days.add(date);
+    }
+    calendar.setRecordDays(days);
+  }
+
+  function renderDay(dayNotes) {
+    dayOverview.hidden = !dateSelected;
+    if (!dateSelected) return;
+    dayOverview.querySelector('h3').textContent = chineseDate(dateSelected) +
+      (dayNotes.length ? ' · ' + dayNotes.length + ' 次练习' : '');
+    const day = health[dateSelected] || {};
+    const readings = [
+      ['步数', day.steps, '步'],
+      ['久坐', day.sedentaryMinutes, '分钟'],
+      ['睡眠', day.sleepHours ?? dailyLog[dateSelected]?.sleepHours, '小时'],
+    ];
+    dayOverview.querySelector('.qd-health-values').replaceChildren(...readings.map(([label, value, unit]) => {
+      const pair = document.createElement('div');
+      const title = document.createElement('dt'), output = document.createElement('dd');
+      title.textContent = label;
+      output.textContent = Number.isFinite(value) ? value.toLocaleString('zh-CN', {maximumFractionDigits:2}) + ' ' + unit : '无记录';
+      output.toggleAttribute('data-unrecorded', !Number.isFinite(value));
+      pair.append(title, output);
+      return pair;
+    }));
+    dayOverview.querySelector('.qd-day-empty').hidden = dayNotes.length > 0;
+  }
 
   function describe(note) {
     const mode = modeName(note);
@@ -199,20 +260,27 @@ export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''}
   function render() {
     if (closed) return;
     const note = current();
+    const shownNotes = isCalendar ? notes.filter(entry => entry.date === dateSelected) : notes;
     host.hidden = !isHistory && !note;
     body.hidden = !note;
-    empty.hidden = !!note;
-    explore.hidden = !!note || !isHistory || !questions.length;
+    empty.hidden = isCalendar || !!note;
+    explore.hidden = isCalendar || !!note || !isHistory || !questions.length;
     empty.textContent = '完成或结束一次跟练后，可以在这里回看动作、写感受。';
-    find('.qd-device').textContent = local ? '本机记录' : '临时记录';
-    find('.qd-summary').textContent = notes.length ? '已记 ' + notes.length + ' 次练习 · 累计筋骨值 ' + notes.reduce((sum, n) => sum + points(n), 0) : '';
+    if (isCalendar) renderDay(shownNotes);
+    else {
+      find('.qd-device').textContent = local ? '本机记录' : '临时记录';
+      find('.qd-summary').textContent = notes.length ? '已记 ' + notes.length + ' 次练习 · 累计筋骨值 ' + notes.reduce((sum, n) => sum + points(n), 0) : '';
+    }
     if (!note) return;
     if (isHistory) {
-      const options = JSON.stringify(notes.map(n => [n.id, recordTime(n), entryTitle(n), duration(n.seconds)]));
+      const options = JSON.stringify(shownNotes.map(n => [n.id, recordTime(n), entryTitle(n), duration(n.seconds)]));
       if (options !== lastOptions) {
         lastOptions = options;
-        history.replaceChildren(...notes.map(n => new Option([recordTime(n), entryTitle(n), duration(n.seconds)].join(' · '), n.id)));
+        history.replaceChildren(...shownNotes.map(n => new Option([
+          isCalendar ? recordTime(n).slice(11) : recordTime(n), entryTitle(n), duration(n.seconds),
+        ].filter(Boolean).join(' · '), n.id)));
       }
+      find('.qd-history').hidden = isCalendar && shownNotes.length < 2;
       history.value = selected;
     }
     describe(note);
@@ -251,7 +319,18 @@ export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''}
       if (revision !== version || closed) return;
       notes = records;
       local = mode === 'local';
-      if (isHistory && !notes.some(n => n.id === selected)) selected = notes[0]?.id || '';
+      if (isCalendar) {
+        const entry = notes.find(note => note.id === selected);
+        if (id !== undefined || (entry && !dateSelected)) {
+          const match = entry || (id ? notes[0] : null);
+          selected = match?.id || '';
+          dateSelected = match?.date || '';
+          calendar.setSelected(dateSelected, true);
+        } else if (!entry) {
+          selected = notes.find(note => note.date === dateSelected)?.id || '';
+        }
+        updateHealth();
+      } else if (isHistory && !notes.some(n => n.id === selected)) selected = notes[0]?.id || '';
       render();
     } catch {
       if (revision !== version || closed) return;
@@ -369,10 +448,21 @@ export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''}
     }
   });
   const changed = () => { void refresh(); };
+  const healthChanged = event => {
+    if (event.type === 'storage' && event.key !== null && event.key !== healthImportKey &&
+      !event.key.startsWith(vitalityRecordPrefix)) return;
+    updateHealth();
+    render();
+  };
   const flushAll = () => { for (const id of writes.keys()) void flush(id); };
   const leaving = () => { if (document.hidden) flushAll(); };
   host.addEventListener('focusout', flushAll);
   window.addEventListener('qimai-diary-change', changed);
+  if (isCalendar) {
+    window.addEventListener('qimai-health-import', healthChanged);
+    window.addEventListener('qimai-vitality-record', healthChanged);
+    window.addEventListener('storage', healthChanged);
+  }
   window.addEventListener('pagehide', flushAll);
   document.addEventListener('visibilitychange', leaving);
   void refresh();
@@ -381,6 +471,9 @@ export function mountDiary(host, {surface = 'journey', entryId = '', scene = ''}
     closed = true;
     host.removeEventListener('focusout', flushAll);
     window.removeEventListener('qimai-diary-change', changed);
+    window.removeEventListener('qimai-health-import', healthChanged);
+    window.removeEventListener('qimai-vitality-record', healthChanged);
+    window.removeEventListener('storage', healthChanged);
     window.removeEventListener('pagehide', flushAll);
     document.removeEventListener('visibilitychange', leaving);
     host.replaceChildren();

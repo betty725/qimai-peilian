@@ -1,11 +1,15 @@
-import { dailyScore, summarize } from './vitality-model.mjs';
+import { dailyScore, summarize } from './vitality-model.mjs?v=practice-journal';
 import { todayInChina } from './season-calendar.mjs';
 import { focusCreditsKey } from '../focus-timer.mjs';
-import { readVitalityInputs, readVitalityRecords, vitalityRecordPrefix } from './vitality-store.mjs';
+import { readVitalityInputs, readVitalityRecords, vitalityRecordPrefix } from './vitality-store.mjs?v=health-journal';
+import { readVitalityProfile, saveVitalityProfile, vitalityProfileEvent, vitalityProfileKey } from './vitality-profile.mjs?v=five-state';
+import { guidanceSources, trackGuidance } from './vitality-guidance.mjs';
+import { readHealthImports, healthImportKey } from './health-import.mjs?v=health-journal';
+import { summarizeWeek, renderWeek } from './weekly-health.mjs';
 
 const panel = document.getElementById('vitalityPanel');
 const organNames = {
-  heart: ['心', 'Heart'], liver: ['肝', 'Liver'], spleen: ['脾', 'Spleen'],
+  heart: ['心', 'Heart'], liver: ['肝', 'Liver'], spleen: ['脾胃', 'Spleen'],
   lung: ['肺', 'Lung'], kidney: ['肾', 'Kidney'],
 };
 const labels = {
@@ -13,6 +17,11 @@ const labels = {
   water: ['饮水量', 'Water'], walk: ['步行', 'Walking'], exercise: ['锻炼', 'Exercise'],
 };
 const startingGoals = { targetBedtime: '23:00', targetSleepHours: 8, targetWaterMl: 1500 };
+const planOptions = {
+  micro: ['坐姿松肩 · 60 秒', 'Seated shoulder break · 60 seconds', './?practice=micro'],
+  almanac: ['日柱三式', 'Three almanac movements', './?practice=daily&from=atlas&mode=guided'],
+};
+const planKey = 'qimai.health.weekly-plan.v1';
 const isEnglish = () => document.documentElement.lang.startsWith('en');
 const t = (zh, en) => isEnglish() ? en : zh;
 const $ = selector => panel.querySelector(selector);
@@ -20,55 +29,112 @@ const signed = value => value > 0 ? '+' + value : String(value);
 const format = value => value.toLocaleString(isEnglish() ? 'en' : 'zh-CN', {maximumFractionDigits: 2});
 
 let records = {};
+let notes = [];
 let practiceDays = new Set();
 let focusDays = new Map();
 let state;
 let refreshId = 0;
 let loadedVersion;
 let notice = null;
+let week;
+let plan = {days:3, exercise:'micro'};
+try {
+  const savedPlan = JSON.parse(localStorage.getItem(planKey));
+  if ([2,3,4,5,6,7].includes(savedPlan?.days) && Object.hasOwn(planOptions, savedPlan.exercise)) plan = savedPlan;
+} catch { /* Use a starting plan when storage is unavailable. */ }
 
 function activitySelect(name) {
   return `<select name="${name}"><option value="">${t('未记录', 'Unrecorded')}</option><option value="yes">${t('已完成', 'Done')}</option><option value="no">${t('未完成', 'Not done')}</option></select>`;
 }
 
 function mount() {
-  const expanded = $('#vProjection')?.open ?? false;
+  const expanded = $('#vProjection')?.open ?? location.hash === '#vProjection';
+  const questionOpen = $('#vQuestionPanel')?.open ?? false;
+  const reportOpen = $('#vReportPanel')?.open ?? false;
+  const shareMetrics = $('#vIncludeMetrics')?.checked ?? false;
   const draft = $('#vQuestion')?.dataset.edited
     ? {title: $('#vQuestion').value, body: $('#vQuestionBody').value} : null;
   panel.innerHTML = `
-    <section class="v-card" aria-labelledby="vTitle">
-      <div class="v-overview">
-        <figure class="v-portrait"><img src="assets/gif/idle.gif" alt="${t('刘看山', 'Liu Kanshan')}"></figure>
-        <div class="v-status">
-          <h3 id="vTitle">${t('看山的气血值', 'Kanshan’s vitality')}</h3>
-          <div class="v-reading"><strong id="vValue">50</strong><span>/ 100</span></div>
-          <progress id="vMeter" max="100" value="50" aria-labelledby="vTitle"></progress>
-          <p id="vToday"></p>
+    <section class="v-card is-locked" aria-labelledby="vLockTitle">
+      <div class="v-lock" id="vLocked">
+        <div class="v-lock-preview" aria-hidden="true">
+          <div class="v-lock-portrait"><img src="assets/mascot/kanshan-comic.png" alt="" width="123" height="180"></div>
+          <div class="v-lock-score"><i></i><i></i><i></i></div>
+          <div class="v-lock-tracks"><i></i><i></i><i></i><i></i><i></i></div>
         </div>
-        <div class="v-organs">
-          <h4>${t('五脏养成', 'Organ collection')}</h4>
-          <ul>${Object.entries(organNames).map(([key, name]) => `<li><span>${t(...name)}</span><progress max="100" value="50" aria-label="${t(...name)}"></progress><output data-organ="${key}">50</output></li>`).join('')}</ul>
+        <div class="v-lock-copy">
+          <h3 id="vLockTitle">${t('看山的气血值', 'Kanshan’s vitality')}</h3>
+          <p>${t('完成五项日常状态自评，解锁看山的气血、五脏养成和练习建议。', 'Complete five everyday check-in items to unlock Kanshan’s vitality, five game tracks, and a practice suggestion.')}</p>
+          <a id="vStartCheckIn" class="ink-button" href="#constitution" data-constitution-link>
+            <span class="v-lock-icon" aria-hidden="true"></span>${t('先进行体质自评', 'Start the constitution check-in')}
+          </a>
         </div>
       </div>
-      <div class="v-actions"><div><button type="button" class="ink-button" id="vRecord">${t('记一笔', 'Log a day')}</button></div>
-      <small>${t('角色养成积分，仅保存在本机浏览器。', 'Game points saved in this browser.')}</small></div>
-      <p id="vNotice" class="v-notice" role="status"></p>
+      <div id="vUnlocked" hidden>
+        <div class="v-overview">
+          <figure class="v-portrait"><img src="assets/gif/idle.gif" alt="${t('刘看山', 'Liu Kanshan')}"></figure>
+          <div class="v-status">
+            <h3 id="vTitle">${t('看山的气血值', 'Kanshan’s vitality')}</h3>
+            <div class="v-reading"><strong id="vValue">50</strong><span>/ 100</span></div>
+            <progress id="vMeter" max="100" value="50" aria-labelledby="vTitle"></progress>
+            <p id="vToday"></p>
+            <p class="v-starting-point"><span id="vStartingPoint" aria-live="polite"></span>
+              <button type="button" class="v-text-button v-reset-start" id="vResetStart">${t('清除自评','Clear check-in')}</button>
+            </p>
+          </div>
+          <div class="v-organs">
+            <h4>${t('五脏养成', 'Five game tracks')}</h4>
+            <ul>${Object.entries(organNames).map(([key, name]) => `<li><span>${t(...name)}</span><progress max="100" value="50" aria-label="${t(...name)}"></progress><output data-organ="${key}">50</output></li>`).join('')}</ul>
+          </div>
+        </div>
+        <section class="v-recommendation" aria-labelledby="vRecommendationTitle">
+          <p class="v-recommendation-theme" id="vRecommendationTheme"></p>
+          <h4 id="vRecommendationTitle"></h4>
+          <p id="vRecommendationAction"></p>
+          <p class="v-form-reference"><span id="vRecommendationReference"></span> <a id="vRecommendationForm" target="_blank" rel="noopener noreferrer"></a> <a id="vRecommendationSource" target="_blank" rel="noopener noreferrer" hidden>${t('肺经功法解说', 'Lung meridian explanation')}</a></p>
+          <a class="ink-button" href="./?practice=daily&amp;from=atlas&amp;mode=guided">${t('跟练今日三式', 'Follow today’s three movements')}</a>
+        </section>
+        <div class="v-practice-credit">
+          <strong>${t('你起来动一动，看山就攒下一笔', 'Your movement break earns Kanshan points')}</strong>
+          <p>${t('从久坐提醒或首页开练，完成一式后自动计入当天。普通跟练当天 +1；番茄到点完成并确认，每轮 +2，当天按番茄记录计。气血值每天合计最多加减 5 分。', 'Finish a movement after a reminder or from the home page to log it here. Regular practice earns 1 point per day. When you complete and confirm a Pomodoro break, it earns 2 points per round and takes precedence that day. Total daily vitality can change by up to 5 points.')}</p>
+        </div>
+        <div class="v-actions">
+          <div><a href="#constitution" data-constitution-link>${t('体质自评', 'Constitution check-in')}</a><button type="button" class="v-text-button" id="vRecord">${t('记一笔', 'Log a day')}</button></div>
+          <small>${t('气血值和五脏栏是看山的游戏积分，仅保存在本机。', 'Vitality and the five tracks are Kanshan’s game points, saved on this device.')}</small>
+        </div>
+        <p id="vNotice" class="v-notice" role="status"></p>
+      </div>
     </section>
     <details id="vProjection" class="v-projection">
-      <summary>${t('习惯手记 · 去知乎聊聊二十年后的变化', 'Habit journal · A question for Zhihu')}</summary>
+      <summary>${t('运动周总结', 'Weekly activity summary')}</summary>
       <div class="v-projection-body">
-        <p class="v-help">${t('对照最近两段各 14 天的睡眠与活动。统计只采用有记录的项目，草稿只引用汇总。', 'Compare sleep and activity across two 14-day periods. Only logged entries count, and the draft uses summaries.')}</p>
-        <div id="vHabitTrend" class="v-habit-trend"></div>
-        <section class="v-question" aria-labelledby="vQuestionHeading">
-          <h3 id="vQuestionHeading">${t('知乎提问草稿', 'Zhihu question draft')}</h3>
+        <div class="v-week-tools"><button type="button" class="v-text-button" data-health-import aria-haspopup="dialog">${t('导入健康数据', 'Import health data')}</button></div>
+        <div id="vWeekChart"></div>
+        <section class="v-week-plan" aria-labelledby="vPlanHeading">
+          <h3 id="vPlanHeading">${t('下周跟练计划', 'Next week’s practice plan')}</h3>
+          <div class="v-plan-fields">
+            <label>${t('运动频率', 'Exercise frequency')}<select id="vPlanDays">${[2,3,4,5,6,7].map(days => `<option value="${days}">${t(`每周 ${days} 天`, `${days} days a week`)}</option>`).join('')}</select></label>
+            <label>${t('跟练内容', 'Practice')}<select id="vPlanExercise">${Object.entries(planOptions).map(([key, [zh, en]]) => `<option value="${key}">${t(zh,en)}</option>`).join('')}</select></label>
+            <a class="ink-button" id="vPlanStart">${t('去跟练', 'Start a practice')}</a>
+          </div>
+        </section>
+        <details class="v-question" id="vQuestionPanel">
+          <summary>${t('生成知乎提问', 'Draft a question for Zhihu')}</summary>
+          <label class="v-include-metrics"><input type="checkbox" id="vIncludeMetrics">${t('添加本周健康汇总', 'Include this week’s health totals')}</label>
           <label>${t('问题标题', 'Question title')}<input id="vQuestion" maxlength="100"></label>
           <label>${t('补充说明', 'Details')}<textarea id="vQuestionBody" rows="5"></textarea></label>
           <div class="v-form-actions">
+            <button type="button" class="v-text-button" id="vRegenerateQuestion" hidden>${t('按当前计划重做草稿', 'Rebuild from the current plan')}</button>
             <button type="button" class="ink-button" id="vCopyQuestion">${t('复制提问草稿', 'Copy question draft')}</button>
             <a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">${t('打开知乎', 'Open Zhihu')}</a>
           </div>
           <p id="vQuestionNotice" class="v-help" role="status"></p>
-        </section>
+        </details>
+        <details class="v-question" id="vReportPanel">
+          <summary>${t('生成养生练习报告', 'Generate a practice report')}</summary>
+          <pre id="vWeekReport"></pre>
+          <button type="button" class="ink-button" id="vDownloadReport">${t('下载报告', 'Download report')}</button>
+        </details>
       </div>
     </details>
     <dialog id="vDialog" aria-labelledby="vFormTitle">
@@ -88,7 +154,7 @@ function mount() {
           <div class="v-fields"><label>${t('目标入睡时间', 'Target bedtime')}<input name="targetBedtime" type="time" required></label>
           <label>${t('目标睡眠（小时）', 'Target sleep (hours)')}<input name="targetSleepHours" type="number" min="0.01" max="24" step="any" required></label>
           <label>${t('目标饮水（毫升）', 'Target water (mL)')}<input name="targetWaterMl" type="number" min="1" step="1" required></label></div>
-          <p class="v-help">${t('入睡在目标前后半小时内、睡眠或饮水达到自定目标，各 +1；填了但未达到，各 −1。步行和轻松锻炼各自完成记 +1，未完成记 −1。当天有番茄跟练时，锻炼积分按每次完成 +2 计。步行和锻炼也计入所选的五脏栏。空白记 0。气血值每天最多加减 5 分，血条从 50 起，上下限为 100 和 0。', 'Bedtime within 30 minutes of target, and sleep or water at or above your targets, each earn +1. A logged miss scores −1. Walking and relaxed exercise each score +1 if done or −1 if marked not done. On days with Pomodoro practice, exercise earns +2 per completed break. Walking and exercise also count toward your chosen organ meter. Blanks score 0. Vitality changes by up to 5 points per day. Meters start at 50 and range from 0 to 100.')}</p>
+          <p class="v-help">${t('入睡在目标前后半小时内、睡眠或饮水达到自定目标，各 +1；填了但未达到，各 −1。步行和轻松锻炼各自完成记 +1，未完成记 −1。当天有番茄跟练时，锻炼积分按每次完成 +2 计。步行和锻炼也计入所选的五脏栏。空白记 0。气血值每天最多加减 5 分，默认从 50 起，也可通过体质自评调整看山的养成起点。数值范围是 0–100。', 'Bedtime within 30 minutes of target, and sleep or water at or above your targets, each earn +1. A logged miss scores −1. Walking and relaxed exercise each score +1 if done or −1 if marked not done. On days with Pomodoro practice, exercise earns +2 per completed break. Walking and exercise also count toward your chosen organ meter. Blanks score 0. Vitality changes by up to 5 points per day. The default start is 50 and a check-in can set a different game starting point. Meters range from 0 to 100.')}</p>
         </details>
         <p id="vPreview" class="v-preview" aria-live="polite"></p>
         <p id="vError" role="alert"></p>
@@ -96,14 +162,34 @@ function mount() {
       </form>
     </dialog>`;
   $('#vProjection').open = expanded;
+  $('#vQuestionPanel').open = questionOpen;
+  $('#vReportPanel').open = reportOpen;
+  $('#vIncludeMetrics').checked = shareMetrics;
+  $('#vPlanDays').value = plan.days;
+  $('#vPlanExercise').value = plan.exercise;
   if (draft) {
     $('#vQuestion').value = draft.title;
     $('#vQuestionBody').value = draft.body;
     $('#vQuestion').dataset.edited = 'yes';
   }
   for (const field of [$('#vQuestion'), $('#vQuestionBody')]) {
-    field.addEventListener('input', () => { $('#vQuestion').dataset.edited = 'yes'; });
+    field.addEventListener('input', () => {
+      $('#vQuestion').dataset.edited = 'yes';
+      $('#vRegenerateQuestion').hidden = false;
+    });
   }
+  for (const element of [$('#vPlanDays'), $('#vPlanExercise')]) element.addEventListener('change', () => {
+    plan = {days: Number($('#vPlanDays').value), exercise: $('#vPlanExercise').value};
+    try { localStorage.setItem(planKey, JSON.stringify(plan)); } catch { /* Keep this week's plan in memory. */ }
+    updateWeeklyText();
+  });
+  $('#vIncludeMetrics').addEventListener('change', updateWeeklyText);
+  $('#vRegenerateQuestion').addEventListener('click', () => {
+    delete $('#vQuestion').dataset.edited;
+    updateWeeklyText();
+    $('#vQuestion').focus();
+  });
+  $('#vDownloadReport').addEventListener('click', downloadWeeklyReport);
   $('#vCopyQuestion').addEventListener('click', async () => {
     const title = $('#vQuestion');
     const body = $('#vQuestionBody');
@@ -115,6 +201,10 @@ function mount() {
       body.select();
       $('#vQuestionNotice').textContent = t('请手动复制标题和补充说明。','Please copy the title and details manually.');
     }
+  });
+  $('#vResetStart').addEventListener('click', () => {
+    saveVitalityProfile(null);
+    $('#vStartCheckIn').focus();
   });
   $('#vRecord').addEventListener('click', () => {
     loadDate(todayInChina());
@@ -213,70 +303,136 @@ function save(event) {
     $('#vError').textContent = t('浏览器未能保存，请检查本地存储后重试。', 'Could not save. Check browser storage and try again.');
     return;
   }
+  window.dispatchEvent(new CustomEvent('qimai-vitality-record'));
   notice = [date + ' 的记录已保存。', 'Saved the record for ' + date + '.'];
   $('#vDialog').close();
   draw();
 }
 
-function drawHabitTrend(today) {
-  const periods = [[], []];
-  const todayMs = Date.parse(today);
-  for (let offset = 0; offset < 28; offset++) {
-    const date = new Date(todayMs - offset * 86400000).toISOString().slice(0, 10);
-    const entry = records[date] || {};
-    const inApp = practiceDays.has(date) || (focusDays.get(date) ?? 0) > 0;
-    periods[offset < 14 ? 0 : 1].push({
-      sleep: entry.sleepHours, walk: entry.walk, exercise: inApp ? true : entry.exercise,
-    });
-  }
-  const items = [
-    { key: 'sleep', label: t('平均睡眠', 'Average sleep'), duration: true },
-    { key: 'walk', label: t('步行完成率', 'Walk completion') },
-    { key: 'exercise', label: t('锻炼完成率', 'Exercise completion') },
+function weeklyTotals() {
+  const totals = [
+    t(`运动 ${week.movementDays} 天（截至 ${week.end}）`, `${week.movementDays} active days through ${week.end}`),
   ];
-  const result = items.map(item => {
-    const values = periods.map(days => days.map(day => day[item.key]).filter(value =>
-      item.duration ? Number.isFinite(value) : typeof value === 'boolean'));
-    const averages = values.map(list => list.length ? list.reduce((sum, value) => sum + Number(value), 0) / list.length : null);
-    const [recent, previous] = averages;
-    const delta = averages.includes(null) ? null : (recent - previous) * (item.duration ? 1 : 100);
-    const unit = item.duration ? t(' 小时',' h') : t(' 个百分点',' pp');
-    const current = recent === null ? t('暂无记录', 'No entries')
-      : (item.duration ? format(recent) + t(' 小时',' h') : format(recent * 100) + '%') + t(' · 记录 '+values[0].length+' 天',' · '+values[0].length+' days');
-    const change = delta === null ? t('两段都有记录后显示变化', 'Comparison needs entries in both periods')
-      : t('较前 14 天 ', 'vs previous 14 days: ') + (delta > 0 ? '+' : delta < 0 ? '−' : '') + format(Math.abs(delta)) + unit;
-    return {label: item.label, current, change, recent};
-  });
-  $('#vHabitTrend').innerHTML = result.map(row =>
-    `<article><h4>${row.label}</h4><strong>${row.current}</strong><small>${row.change}</small></article>`).join('');
-  if ($('#vQuestion').dataset.edited) return;
-  const logged = result.filter(row => row.recent !== null);
-  $('#vQuestion').value = t('久坐上班族，把这些睡眠和运动习惯坚持二十年，可能带来哪些变化？',
-    'What might change over 20 years if a desk worker keeps these sleep and activity habits?');
+  const entries = [
+    ['steps', '日均步数', 'Daily steps', ' 步', ' steps'],
+    ['sedentaryMinutes', '日均久坐', 'Daily sitting', ' 分钟', ' min'],
+    ['sleepHours', '平均睡眠', 'Average sleep', ' 小时', ' h'],
+  ];
+  for (const [key, zh, en, unitZh, unitEn] of entries) {
+    const metric = week.metrics[key];
+    if (metric.average === null) continue;
+    const value = key === 'sleepHours' ? metric.average : Math.round(metric.average);
+    totals.push(t(zh,en) + ' ' + format(value) + t(unitZh,unitEn) +
+      t(`（记录 ${metric.days} 天）`, ` (${metric.days} days logged)`));
+  }
+  return totals;
+}
+
+function updateWeeklyText() {
+  if (!week) return;
+  const [zh, en, url] = planOptions[plan.exercise];
+  const exercise = t(zh,en);
+  const planLine = t(`每周选 ${plan.days} 天，在工作或自习间隙各做一次「${exercise}」。`,
+    `Choose ${plan.days} days a week and do “${exercise}” once during a work or study break.`);
+  const totals = weeklyTotals();
+  $('#vPlanStart').href = url;
+  $('#vWeekReport').textContent = [
+    t('看山 · 古法养生练习周报', 'Kanshan · Weekly traditional movement report'),
+    week.start + ' — ' + week.end,
+    '',
+    t('本周记录', 'This week’s record'),
+    ...totals,
+    ...week.days.filter(day => day.status !== 'upcoming').map(day => {
+      const status = day.status === 'completed' ? t('已活动', 'Active')
+        : day.status === 'not-completed' ? t('未活动', 'No activity') : t('无记录', 'Unlogged');
+      const time = day.workoutMinutes > 0 ? ' · ' + format(day.workoutMinutes) + t(' 分钟', ' min') : '';
+      return day.date + '  ' + status + time;
+    }),
+    '',
+    t('下周跟练计划', 'Next week’s practice plan'),
+    planLine,
+  ].join('\n');
+  const edited = $('#vQuestion').dataset.edited;
+  $('#vRegenerateQuestion').hidden = !edited;
+  if (edited) return;
+  $('#vQuestion').value = t('久坐时怎么坚持每周做几次古法短练？',
+    'How can I stick to a short traditional movement break several times a week?');
   $('#vQuestionBody').value = [
-    t('我平时久坐办公，想看看长期坚持日常活动和规律作息，可能有哪些益处。', 'I work at a desk and would like to understand the long-term benefits of regular sleep and activity.'),
-    logged.length ? t('最近 14 天的记录：','My last 14 days: ') + logged.map(row => row.label + ' ' + row.current).join('；')
-      : t('我刚开始记录睡眠、步行和锻炼，想知道哪些变化值得跟踪。', 'I have just started logging sleep, walking and exercise. What changes are worth tracking?'),
-    t('如果把这些习惯长期维持下去，哪些变化有研究支持？我也想听听上班族如何坚持，以及你们实际观察到了什么。', 'Which long-term changes are supported by research? I would also like to hear what other desk workers have noticed and how they kept going.'),
-  ].join('\n\n');
+    t('我平时工作或学习时坐得久，想在下周试试这个安排。', 'I spend a lot of time sitting at work or studying and want to try this next week.'),
+    planLine,
+    $('#vIncludeMetrics').checked ? totals.join(t('。', '. ')) + t('。', '.') : '',
+    t('你会把短练放在哪个时间点？坚持一段时间后，你怎么记录自己的感受？',
+      'When would you schedule the break? What would you track to see how the plan feels over time?'),
+  ].filter(Boolean).join('\n\n');
+}
+
+function drawWeek(today) {
+  week = summarizeWeek({today, notes, records, focusDays, health:readHealthImports()});
+  renderWeek($('#vWeekChart'), week, isEnglish());
+  updateWeeklyText();
+}
+
+function downloadWeeklyReport() {
+  const url = URL.createObjectURL(new Blob([$('#vWeekReport').textContent + '\n'], {type:'text/plain;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'kanshan-week-' + week.start + '.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function drawRecommendation(profile) {
+  const recommendation = trackGuidance[profile.focus ?? profile.tracks[0]];
+  $('#vRecommendationTheme').textContent = recommendation
+    ? t(`自评练习建议 · ${recommendation.name[0]}主题`, `Suggested break · ${recommendation.name[1]} theme`)
+    : t('自评练习建议', 'Suggested break');
+  $('#vRecommendationTitle').textContent = recommendation ? t(...recommendation.title) : t('坐久了就换个姿势', 'Change position after sitting');
+  $('#vRecommendationAction').textContent = recommendation ? t(...recommendation.action) : t(
+    '做完手头这件事，站起来走几步。想跟练时，从舒服的小幅动作开始。',
+    'When you finish the task at hand, get up and walk a few steps. Start with small, comfortable movements if you want to follow along.'
+  );
+  const form = $('#vRecommendationForm');
+  form.href = guidanceSources.baduanjin;
+  form.textContent = recommendation ? t(...recommendation.form) : t('八段锦定式图', 'Baduanjin form guide');
+  $('#vRecommendationReference').textContent = recommendation?.formNote ? t(...recommendation.formNote) : t('传统动作参考', 'Traditional form reference');
+  const source = $('#vRecommendationSource');
+  if (recommendation?.formSource) source.href = recommendation.formSource;
+  else source.removeAttribute('href');
+  source.hidden = !recommendation?.formSource;
 }
 
 function draw() {
   const today = todayInChina();
   const focusBreaks = focusDays.get(today) ?? 0;
-  state = summarize(records, practiceDays, today, focusDays);
+  const profile = readVitalityProfile();
+  const unlocked = Boolean(profile);
+  $('.v-card').classList.toggle('is-locked', !unlocked);
+  $('.v-card').setAttribute('aria-labelledby', unlocked ? 'vTitle' : 'vLockTitle');
+  $('#vLocked').hidden = unlocked;
+  $('#vUnlocked').hidden = !unlocked;
+  if (!unlocked && $('#vDialog').open) $('#vDialog').close();
+  state = summarize(records, practiceDays, today, focusDays, profile);
   $('#vValue').textContent = state.value;
   $('#vMeter').value = state.value;
   let todayLabel = state.today.count ? t('今日 ', 'Today ') + signed(state.today.total) : t('今日尚无记录', 'No entry today');
   if (focusBreaks) todayLabel += t(` · 番茄跟练 +${focusBreaks * 2}`, ` · Pomodoro exercise +${focusBreaks * 2}`);
+  else if (practiceDays.has(today)) todayLabel += t(' · 跟练已自动记 +1', ' · Practice automatically logged +1');
   $('#vToday').textContent = todayLabel;
+  if (profile) {
+    const topics = profile.tracks.map(track => t(...organNames[track])).join(t('、', ', '));
+    $('#vStartingPoint').textContent = t(
+      `自评养成起点 ${profile.value} 分${topics ? ` · 主题起点 +4（${topics}）` : ''}`,
+      `Check-in start: ${profile.value} points${topics ? ` · +4 in themed tracks (${topics})` : ''}`
+    );
+    drawRecommendation(profile);
+  }
   for (const output of panel.querySelectorAll('[data-organ]')) {
     const n = state.organs[output.dataset.organ];
     output.value = n;
     output.previousElementSibling.value = n;
   }
   $('#vNotice').textContent = notice ? t(...notice) : '';
-  drawHabitTrend(today);
+  drawWeek(today);
 }
 
 async function refresh() {
@@ -285,6 +441,7 @@ async function refresh() {
   if (request !== refreshId) return;
   if (inputs.storageUnavailable) notice = ['浏览器的本地存储暂不可用。', 'Browser storage is unavailable.'];
   else records = inputs.records;
+  notes = inputs.notes;
   focusDays = inputs.focusDays;
   practiceDays = inputs.practiceDays;
   draw();
@@ -299,9 +456,17 @@ window.addEventListener('qimai-atlas-day-change', () => {
 });
 window.addEventListener('pageshow', refresh);
 window.addEventListener('qimai-diary-change', refresh);
+window.addEventListener(vitalityProfileEvent, draw);
 window.addEventListener('qimai-focus-break-change', refresh);
+window.addEventListener('qimai-health-import', () => drawWeek(todayInChina()));
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#vProjection') $('#vProjection').open = true;
+});
+document.addEventListener('click', event => {
+  if (event.target.closest('a[href="#vProjection"]')) $('#vProjection').open = true;
+});
 window.addEventListener('storage', e => {
-  if (e.key === null || e.key === focusCreditsKey || e.key.startsWith(vitalityRecordPrefix)) refresh();
+  if (e.key === null || e.key === focusCreditsKey || e.key === vitalityProfileKey || e.key === healthImportKey || e.key.startsWith(vitalityRecordPrefix)) refresh();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 new MutationObserver(() => { if (!$('#vDialog').open) mount(); }).observe(document.documentElement, {

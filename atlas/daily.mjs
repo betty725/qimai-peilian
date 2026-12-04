@@ -1,5 +1,9 @@
 import { almanacReading, lunarDate, observationReading } from './rhythm-reading.mjs?v=almanac-result';
-import {officeCare} from './office-care.mjs?v=office-care';
+import {officeCare} from './office-care.mjs?v=comic-outro';
+import {campusCare} from './campus-care.mjs?v=comic-outro';
+import {birthPracticeNote} from './almanac-birth-note.mjs?v=five-state';
+import {dailyAdvice} from './daily-advice.mjs';
+import {readVitalityProfile} from './vitality-profile.mjs?v=five-state';
 
 // The Hong Kong Observatory marks 21 November 2026 as 己亥 (index 35, zero-based).
 // https://www.hko.gov.hk/en/gts/astron2026/files/2026cal11.pdf
@@ -20,8 +24,18 @@ const PHASES = [
 const classics = {
   neijing: 'https://www.shidianguji.com/book/DZ1018/chapter/1k85j4k1r8yli',
   shanghan: 'https://www.shidianguji.com/book/NA08267/chapter/1kkrd4yg1gumy',
-  jingui: 'https://www.shidianguji.com/book/HY5794/chapter/1kt6l7jd2db83',
-  baduanjin: 'https://www.sport.gov.cn/n20001280/n20001265/n20067611/c20106840/content.html'
+  jingui: 'https://www.shidianguji.com/book/HY5794/chapter/1kt6l7jd2db83'
+};
+
+const COMIC_SETTING_KEY = 'qimai.atlas.comicSetting';
+const COMIC_SETTINGS = {
+  office: {label:['办公室','Office'], action:['在工位试试','At your desk'], stories:officeCare},
+  campus: {label:['校园自习','Campus study'], action:['课间试试','On a study break'], stories:campusCare}
+};
+const COMIC_SOUNDS = {
+  sip:['咕嘟！','GLUG!'], echo:['叮！','PING!'], glance:['唰！','SWISH!'],
+  release:['啪嗒！','PLOP!'], pause:['嘘……','SHH…'], walk:['嗒嗒！','TAP TAP!'],
+  lunch:['咕噜！','GRR!'], stand:['嘿咻！','UP!'], unplug:['咔哒！','CLICK!']
 };
 
 export function getDayPillar(iso) {
@@ -181,67 +195,66 @@ export function createStampBook(storage) {
   return {read,earn,stems,days,verifiedDays,get writable(){return writable;}};
 }
 
-export function mountDaily(root,{language,date,onElement}) {
+export function mountDaily(root,{language,date,birth,onBirthday,onElement}) {
   let storage;
   try { storage=window.localStorage; } catch { /* Private mode may deny access. */ }
   const book=createStampBook(storage);
-  let arrival=null,partialExit=false;
-  let observationKey='',checkIn='',sceneIndex=0;
+  let arrival=null,partialExit=null;
+  let observationKey='',sceneIndex=0,setting='office';
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  try { if(storage?.getItem(COMIC_SETTING_KEY)==='campus')setting='campus'; } catch {}
   const t=(zh,en)=>language()==='en'?en:zh;
   const text=pair=>language()==='en'?pair[1]:pair[0];
   const button=(action,label,kind='')=>'<button type="button" class="daily-btn '+kind+'" data-daily="'+action+'">'+label+'</button>';
 
-  function stampGrid(pillar) {
-    const collected=book.stems();
-    const shown=arrival?getDayPillar(arrival.date):pillar;
-    const cells=STEMS.map((stem,i)=>{
-      const earned=collected.has(stem);
-      const phase=PHASES[Math.floor(i/2)];
-      const state=earned?t('已集','Collected'):t('待集','Uncollected');
-      const label=stem+' '+t(phase.element,phase.en)+' · '+state;
-      return '<li class="daily-stamp '+(earned?'daily-earned ':'')+(i===pillar.stemIndex?'daily-current':'')+'" style="--stamp-ink:'+phase.color+'" aria-label="'+label+'"><span class="daily-glyph" aria-hidden="true">'+stem+(earned?'<i>✓</i>':'')+'</span><small>'+t(phase.element,STEM_SOUND[i])+'</small></li>';
-    }).join('');
-    const achievement=collected.size===10;
-    const earnedToday=collected.has(shown.stem);
-    const seal='<div class="daily-keepsake '+(earnedToday?'is-lit':'')+'" tabindex="-1" style="--seal-color:'+shown.color+'">'+
-      '<div class="daily-enamel" aria-hidden="true"><img src="assets/mascot/liukanshan-body.png" alt=""><b>'+shown.stem+'</b></div>'+
-      '<div><strong>'+t(shown.stem+'字看山印',STEM_SOUND[shown.stemIndex]+' · Kanshan stamp')+'</strong><small>'+
-      (arrival?shown.date+' · '+(arrival.verified?t('三式已通过动作检验','Three movements camera-verified'):t('已完成三式跟练','Three movements completed')):
-      earnedToday?t('已点亮','Collected'):t('完成今日三步舒展后点亮','Complete today’s three movements to light it up'))+'</small></div></div>';
-    return '<section class="daily-book"><div class="daily-heading"><h3>'+t('十干印册','Ten-stem stamp book')+'</h3><span>'+collected.size+' / 10</span></div>'+
-      '<p>'+t('六十种日柱，按十个天干集印。当天三式练完，点亮一枚；同一个天干只收一次。','Day pillars recur every 60 days. Collect their ten stems by completing the three movements on different days.')+'</p>'+
-      seal+'<ul class="daily-stamps">'+cells+'</ul>'+
-      '<p class="daily-achievement '+(achievement?'daily-full':'')+'">'+(achievement?t('成就已解锁 · 你的看山五行通畅','Unlocked · Kanshan’s Five Phases keepsake'):t('集齐十枚，解锁「你的看山五行通畅」。','Collect all ten to unlock Kanshan’s Five Phases keepsake.'))+'</p>'+
-      '<small class="daily-local">'+(book.writable?t('印记只保存在当前浏览器。','Stamps are saved in this browser.'):t('浏览器存储不可用，本次新增印记仅在本页保留。','Browser storage is unavailable. New stamps may last only until you close this page.'))+'</small></section>';
+  function adviceCard(today) {
+    const {joke,suggestion,personal}=dailyAdvice(today,setting,readVitalityProfile(),language()==='en');
+    return '<aside class="day-comic-advice" aria-labelledby="day-advice-title">'+
+      '<p><strong id="day-advice-title">'+t('看山说','Kanshan says')+'</strong> '+joke+'</p>'+
+      '<p>'+suggestion+'</p>'+
+      (personal?'<p class="day-personal-advice"><strong>'+t('按你的自评','From your check-in')+'</strong> '+personal+'</p>':
+        '<p class="day-personal-advice"><a href="#constitution" data-constitution-link>'+t('做体质自评，看看这条提醒怎么调整','Take the check-in for a personal suggestion')+'</a></p>')+
+      '</aside>';
   }
 
-  function observationCard(today, signNote, sourcesOpen) {
+  function refreshAdvice() {
+    const card=root.querySelector('.day-comic-advice');
+    if(card)card.outerHTML=adviceCard(getDayPillar(observationKey));
+  }
+
+  function observationCard(today, almanacNotes, sourcesOpen) {
     const {current}=observationReading(today);
-    const office=officeCare[today.element];
-    const scenes=office.scenes.map(([situation, action], index) =>
-      '<li id="day-office-scene-'+index+'"><span class="day-office-number" aria-hidden="true">'+String(index+1).padStart(2,'0')+'</span>'+
-      '<div><strong>'+text(situation)+'</strong><p>'+text(action)+'</p></div></li>'
+    const selected=COMIC_SETTINGS[setting];
+    const story=selected.stories[today.element];
+    const settings=Object.entries(COMIC_SETTINGS).map(([id,{label}])=>
+      '<button type="button" data-daily="setting-'+id+'" aria-pressed="'+(id===setting)+'">'+text(label)+'</button>'
     ).join('');
-    const option=(key,label)=>'<button type="button" class="daily-btn" data-daily="'+key+'" aria-pressed="'+(checkIn===key)+'">'+label+'</button>';
-    const direction=checkIn==='ready'?text(current.ready):checkIn==='rest'?
-      t('先歇一会儿。感觉舒适后，再回来选择「现在适合练」。','Take a break. When you feel comfortable, come back and choose “Ready to practice”.'):'';
+    const scenes=story.scenes.map(scene => {
+      const dialogue=scene.lines.map(([speaker,line]) =>
+        '<p class="day-comic-line"><b>'+text(speaker)+'</b> '+text(line)+'</p>'
+      ).join('');
+      const image=setting==='campus'?scene.image:scene.image+'.webp';
+      return '<li class="day-comic">'+
+        '<h4>'+text(scene.title)+'</h4>'+
+        '<div class="day-comic-frame"><div class="day-comic-visual">'+
+        '<img src="assets/bridge/'+image+'" alt="" decoding="async">'+
+        '<span class="day-comic-sound" aria-hidden="true">'+text(COMIC_SOUNDS[scene.cue])+'</span></div>'+
+        '<div class="day-comic-dialogue">'+dialogue+'</div></div>'+
+        '<p class="day-comic-action"><b>'+text(selected.action)+'</b> '+text(scene.action)+'</p></li>';
+    }).join('');
     const source=(href,label)=>'<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+label+'</a>';
-    const movement=today.element==='土'?'<p>'+t('单举选自八段锦第三式，其余两式为本页舒展编排。','The single-palm lift comes from the third Baduanjin form. The other two movements are adapted for this practice.')+
-      ' '+source(classics.baduanjin,t('查看八段锦定式','Baduanjin forms (Chinese)'))+'</p>':'';
-    return '<section class="day-observation" aria-labelledby="day-observation-title">'+
-      '<p class="day-observation-label">'+t('今日观察','Today’s check-in')+'</p>'+
-      '<h3 id="day-observation-title" tabindex="-1">'+text(office.title)+'</h3>'+
-      '<p>'+text(office.meaning)+'</p>'+
-      '<section class="day-office-carousel" aria-label="'+t('办公室场景','Office situations')+'">'+
-      '<ul class="day-office-scenes" tabindex="0" aria-label="'+t('左右滑动切换场景','Scroll sideways to change situations')+'">'+scenes+'</ul>'+
+    return '<section class="day-observation" data-setting="'+setting+'" aria-labelledby="day-observation-title">'+
+      '<div class="day-comic-bar"><p class="day-observation-label">'+t('看山小剧场','Kanshan’s comic')+'</p>'+
+      '<div class="day-comic-settings" role="group" aria-label="'+t('选择久坐场景','Choose where you spend time sitting')+'">'+settings+'</div></div>'+
+      '<h3 id="day-observation-title" tabindex="-1">'+text(story.title)+'</h3>'+
+      '<section class="day-office-carousel" aria-label="'+t('小剧场分集','Comic episodes')+'">'+
+      '<ul class="day-office-scenes" tabindex="0" aria-label="'+t('左右滑动切换小剧场','Swipe or use arrow keys to browse episodes')+'">'+scenes+'</ul>'+
       '<div class="day-office-controls"><button type="button" data-daily="scene-prev" aria-label="'+t('上一个场景','Previous situation')+'">←</button>'+
       '<output class="day-office-position" aria-live="polite"></output>'+
       '<button type="button" data-daily="scene-next" aria-label="'+t('下一个场景','Next situation')+'">→</button></div></section>'+
-      '<p class="day-observation-context">'+t('日干用来选养生主题。是否跟练，按此刻的体感来。','The stem sets the theme. Let your current comfort guide whether to practice.')+'</p>'+
-      '<div class="day-observation-options" role="group" aria-label="'+t('按现在的感觉选','Choose based on how you feel')+'">'+
-      option('ready',t('现在适合练','Ready to practice'))+option('rest',t('想先缓一缓','Take a break first'))+'</div>'+
-      '<p class="day-observation-direction" role="status"'+(direction?'':' hidden')+'>'+direction+'</p>'+
-      '<details class="day-observation-sources"'+(sourcesOpen?' open':'')+'><summary>'+t('读经典与编排依据','Classical sources and movement choices')+'</summary>'+
+      adviceCard(today)+
+      '<details class="day-observation-sources"'+(sourcesOpen?' open':'')+'><summary>'+t('翻开中医线索','Read the traditional context')+'</summary>'+
+      '<p>'+text(story.meaning)+'</p>'+almanacNotes+
       '<p>'+source(classics.neijing,t('《素问·藏气法时论》','Suwen · Seasonal rhythms of the organs'))+' '+
       t('本篇用天干联系五脏。','This chapter links the Heavenly Stems with the traditional organ systems.')+' 「'+text(current.passage)+'」 '+
       t('书中另强调先察脉象，再谈病势。','It also puts examination of the pulse before discussion of how an illness may progress.')+'</p>'+
@@ -252,16 +265,20 @@ export function mountDaily(root,{language,date,onElement}) {
       t('篇中谈及四肢重滞时的导引、吐纳，这启发了日签用舒缓动作回应久坐的编排。',
         'The chapter discusses guided movement and breathing for a feeling of heaviness in the limbs. This inspired our gentle movement breaks for prolonged sitting.')+'</p>'+
       '<p>'+source('https://www.cdc.gov/physical-activity-basics/guidelines/adults.html',t('CDC · 多动少坐','CDC · Move more, sit less'))+
-      (today.element==='金'?' · '+source('https://www.nidcd.nih.gov/health/taking-care-your-voice',t('美国国立卫生研究院 · 嗓音保养','NIDCD · Taking care of your voice')):'')+'</p>'+
-      signNote+movement+'</details></section>';
+      (today.element==='金'?' · '+source('https://www.nidcd.nih.gov/health/taking-care-your-voice',t('美国国立卫生研究院 · 嗓音保养','NIDCD · Taking care of your voice')):'')+'</p></details></section>';
+  }
+
+  function birthNote(today, en) {
+    const birthday=birth?.();
+    const note=birthPracticeNote(today,birthday,en);
+    return '<div id="daily-birth-note" class="almanac-birth-note" tabindex="-1"><p class="almanac-note-context"><strong>'+note.label+'</strong> '+note.context+'</p>'+
+      '<p>'+note.text+'</p>'+(note.birthText?'<p>'+note.birthText+'</p>':'')+
+      '<button type="button" class="daily-link" data-daily="birthday" aria-haspopup="dialog">'+
+      (birthday?t('修改生日','Edit birthday'):t('加入出生年月与节气','Add birth month and solar term'))+'</button></div>';
   }
 
   function render({focus}={}) {
     const today=getDayPillar(date());
-    book.read();
-    const route=getDailyMoves(today.date);
-    const collected=book.days.has(today.date);
-    const verified=book.verifiedDays.has(today.date);
     const en=language()==='en';
     const reading=almanacReading(today,en);
     const lunar=lunarDate(today.date,en);
@@ -269,39 +286,24 @@ export function mountDaily(root,{language,date,onElement}) {
     if(observationKey!==nextKey){
       observationKey=nextKey;
       sceneIndex=0;
-      checkIn='';
     }
-    const status=verified?t('今日三式已通过摄像头检验。','All three movements were camera-verified today.'):
-      collected?t('今日三式已完成。','You completed today’s three movements.'):'';
-    const signNote=today.pillar==='己亥'
-      ? '<p class="almanac-note">'+t('古人用「土克水」描述这对五行。本签借己土配脾之意选单举，中间舒展两侧，再借亥水配肾之意，以轻揉腰侧收势。',
-        'The traditional reading pairs Earth with Water in the restraining cycle. This routine echoes the Earth–Spleen theme with a single palm lift, opens out to both sides, then closes with a light waist rub inspired by the Water–Kidney theme.')+'</p>' : '';
-    const href='./?practice=daily&amp;from=atlas&amp;day='+today.date;
-    const moves=route.map(move=>'<li><strong>'+text(move.name)+'</strong><span>'+text(move.pace)+'</span></li>').join('');
-    const practice='<div class="daily-practice"><h3>'+t('今日三式','Today’s three movements')+'</h3><ol class="almanac-moves">'+moves+'</ol>'+
-      (partialExit?'<p class="daily-completed" role="status">'+t('本次已记入练习日记。','Your practice was saved to your diary.')+
-        ' <a href="./?view=diary">'+t('翻开练习日记','Open practice diary')+'</a></p>':'')+
-      (status?'<p class="daily-completed" role="status">'+status+'</p>':'')+
-      '<div class="daily-actions"'+(checkIn==='rest'?' hidden':'')+'><a data-daily="start" class="daily-btn daily-primary" href="'+href+'&amp;mode=guided">'+
-        (collected?t('再练一次','Practice again'):t('跟看山练三式','Practice with Kanshan'))+'</a>'+
-      '<a data-daily="camera" class="daily-btn daily-secondary" href="'+href+'">'+t('摄像头检验','Camera check')+'</a></div></div>';
+    const almanacNotes='<p class="almanac-origin">'+reading.stems+'</p>';
+    const noteId=arrival?.noteId??partialExit?.noteId;
+    const diaryParams=new URLSearchParams();
+    if(en)diaryParams.set('lang','en');
+    if(noteId)diaryParams.set('entry',noteId);
+    const diaryHref='?'+diaryParams.toString().replaceAll('&','&amp;')+'#practiceDiary';
+    const diaryNotice=noteId?'<p class="daily-completed" role="status">'+t('本次已记入练习日记。','Your practice was saved to your diary.')+
+      ' <a href="'+diaryHref+'" data-diary-link>'+t('查看本次记录','Open this entry')+'</a></p>':
+      partialExit?'<p class="daily-completed" role="status">'+t('本次日柱小练已结束。','This almanac practice has ended.')+'</p>':'';
     const previous=root.contains(document.activeElement)?document.activeElement.dataset.daily:undefined;
-    const resultHost=root.querySelector('#zhihuAtlasResult')||document.createElement('div');
-    if(!resultHost.id){resultHost.id='zhihuAtlasResult';resultHost.hidden=true;}
-    const stampOpen=root.querySelector('#dailyStampDialog')?.open;
     root.innerHTML='<div class="daily-layout"><section class="daily-sheet">'+
       '<header class="almanac-head"><div><p class="almanac-date"><time datetime="'+today.date+'">'+today.date+'</time>'+
       (lunar?' · '+lunar:'')+'</p><h2 id="rhythm-title" tabindex="-1">'+t(today.pillar+'日',today.pinyin+' · '+today.pillar)+'</h2></div>'+
-      '<div class="almanac-head-actions"><button type="button" class="daily-stamp-trigger" data-daily="stamps" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#book"/></svg>'+
-      '<span>'+t('十干印册','Stamp book')+'</span><small>'+book.stems().size+' / 10</small></button>'+
-      button('meridian',t('看'+today.organ+'经','View '+today.organEn+' meridian'),'daily-link')+'</div></header>'+
-      '<p class="almanac-theme"><b>'+t('宜','Try')+'</b><strong>'+reading.theme+'</strong></p>'+
-      '<p class="almanac-origin">'+reading.stems+'</p>'+
-      observationCard(today,signNote,root.querySelector('.day-observation-sources')?.open)+
-      practice+'</section></div>'+
-      '<dialog id="dailyStampDialog" aria-label="'+t('十干印册','Ten-stem stamp book')+'"><form method="dialog"><button class="daily-stamp-close" type="submit" aria-label="'+t('关闭印册','Close stamp book')+'">×</button></form>'+stampGrid(today)+'</dialog>';
-    root.querySelector('.daily-sheet').append(resultHost);
-    if(stampOpen)root.querySelector('#dailyStampDialog').showModal();
+      button('meridian',t('看'+today.organ+'经','View '+today.organEn+' meridian'),'daily-link')+'</header>'+
+      '<p class="almanac-theme"><b>'+t('宜','Try')+'</b><strong>'+reading.theme+'</strong></p>'+birthNote(today,en)+
+      observationCard(today,almanacNotes,root.querySelector('.day-observation-sources')?.open)+
+      diaryNotice+'</section></div>';
     const track=root.querySelector('.day-office-scenes');
     track.scrollLeft=sceneOffset(track,sceneIndex);
     updateSceneControls();
@@ -323,6 +325,7 @@ export function mountDaily(root,{language,date,onElement}) {
   }
   function updateSceneControls() {
     const track=root.querySelector('.day-office-scenes');
+    [...track.children].forEach((card,index)=>card.classList.toggle('is-current',index===sceneIndex));
     const indexText=(sceneIndex+1)+' / '+track.children.length;
     const output=root.querySelector('.day-office-position');
     if(output.value!==indexText)output.value=indexText;
@@ -333,52 +336,47 @@ export function mountDaily(root,{language,date,onElement}) {
     const track=root.querySelector('.day-office-scenes');
     const next=Math.max(0,Math.min(track.children.length-1,sceneIndex+delta));
     if(next===sceneIndex)return;
-    track.scrollTo({left:sceneOffset(track,next),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    track.scrollTo({left:sceneOffset(track,next),behavior:reducedMotion.matches?'instant':'smooth'});
   }
   function onClick(event) {
-    const start=event.target.closest('a[data-daily="start"], a[data-daily="camera"]');
-    if(start&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.defaultPrevented)
-      putSessionItem(DEPARTURE_KEY,{at:Date.now(),url:location.href});
     const action=event.target.closest('button[data-daily]')?.dataset.daily;
     if (action==='scene-prev'||action==='scene-next') scrollScene(action==='scene-prev'?-1:1);
-    if (action==='stamps') root.querySelector('#dailyStampDialog').showModal();
     if (action==='meridian') onElement?.(getDayPillar(date()).element);
-    if (action==='ready'||action==='rest'){
-      checkIn=action;
+    if (action==='birthday') onBirthday?.();
+    if (action==='setting-office'||action==='setting-campus'){
+      const next=action.slice('setting-'.length);
+      if(next===setting)return;
+      setting=next;
+      sceneIndex=0;
+      try { storage?.setItem(COMIC_SETTING_KEY,setting); } catch {}
       render({focus:action});
     }
   }
-  function onStorage(e) {
-    if (e.key!==null && !e.key.startsWith(STAMP_PREFIX)) return;
-    book.read();render();
-  }
   root.addEventListener('click',onClick);
-  window.addEventListener('storage',onStorage);
   function refresh() {
     book.read();
     const received=takeSessionItem(ARRIVAL_KEY);
     const fresh=received&&Number.isFinite(received.at)&&Date.now()-received.at<300000&&Date.now()>=received.at;
     if(fresh&&received.partial){
-      partialExit=true;arrival=null;
-      const previousResult=root.querySelector('#zhihuAtlasResult');
-      if(previousResult)previousResult.hidden=true;
+      partialExit={noteId:typeof received.noteId==='string'?received.noteId:null};arrival=null;
       render();
       window.dispatchEvent(new CustomEvent('qimai-daily-return'));
     }else if(fresh&&book.days.has(received.date)){
       const verified=received.verified!==false && book.verifiedDays.has(received.date);
-      partialExit=false;
+      partialExit=null;
       arrival={daily:true,verified,demo:false,noteId:typeof received.noteId==='string'?received.noteId:null,date:received.date,source:received.source,
         completed:getDailyMoves(received.date).map(m=>({id:m.id,name:m.name[0],verified}))};
       render();
       window.dispatchEvent(new CustomEvent('qimai-daily-return'));
-      const stampButton=root.querySelector('[data-daily="stamps"]');
-      stampButton.classList.add('is-newly-stamped');
-      stampButton.focus({preventScroll:true});
+      root.querySelector('#rhythm-title').focus({preventScroll:true});
       window.dispatchEvent(new CustomEvent('qimai-daily-arrival',{detail:arrival}));
     }else if(!arrival)render();
   }
   window.addEventListener('pageshow',refresh);
   // Allow the journal to install its panel navigation before announcing the arrival.
   render();queueMicrotask(refresh);
-  return {render,destroy(){root.removeEventListener('click',onClick);window.removeEventListener('storage',onStorage);window.removeEventListener('pageshow',refresh);}};
+  return {render,refreshAdvice,destroy(){
+    root.removeEventListener('click',onClick);
+    window.removeEventListener('pageshow',refresh);
+  }};
 }

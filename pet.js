@@ -55,7 +55,7 @@ $('settings').onclick=()=>{$('options').hidden=!$('options').hidden;};$('dismiss
 $('minutes').onchange=e=>{clock.setMinutes(+e.target.value);save();tick();};
 $('previewBreak').onclick=()=>{copy.preview(clock.minutes,mode==='auto'?lastGuess.state:mode);preview=true;$('options').hidden=true;tick();};
 $('snooze').onclick=()=>{copy.snooze(Date.now(),{preview});preview=false;clock.snooze(Date.now());tick();};$('rest').onclick=()=>{preview=false;copy.clear();clock.rest(Date.now());tick();};
-function openMain(){preview=false;copy.clear();stopCamera();clock.rest(Date.now());if(bridge)native('practice');else location.href='./';tick();}
+function openMain(){preview=false;copy.clear();stopCamera();clock.rest(Date.now());if(bridge)native('practice');else location.href='./?practice=micro';tick();}
 window.QimaiPetOpenMain=openMain;$('practice').onclick=openMain;
 $('close').onclick=()=>{stopCamera();if(bridge)native('close');else location.href='./';};
 $('drag').onmousedown=()=>native('drag');$('drag').onclick=()=>{if(!bridge){$('error').textContent='桌面程序可拖动宠物；浏览器版跟随浏览器窗口。';$('options').hidden=false;}};

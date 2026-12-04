@@ -30,8 +30,49 @@ function illustration(src, lesson) {
   return canvas;
 }
 
-export function mountJourneyTraining(host, { lessonsByMode, cardArt, onPractice, onDetails, onMaster }) {
+export function mountJourneyTraining(host, { lessonsByMode, cardArt, onPractice, onDetails, onMaster, onOpen }) {
   host.classList.add('journey-training');
+  let isOpen = false;
+  const panel = element('div', 'journey-book-panel');
+  panel.id = `${host.id || 'journey-training'}-pages`;
+  const paper = element('div', 'journey-book-paper');
+  const sheet = element('div', 'journey-book-sheet');
+  paper.append(sheet);
+  panel.append(paper);
+
+  const toggle = action('', 'journey-book-toggle', () => setOpen(!isOpen));
+  toggle.setAttribute('aria-controls', panel.id);
+  const model = element('span', 'journey-book-model');
+  model.setAttribute('aria-hidden', 'true');
+  model.innerHTML = `
+    <span class="journey-book-pages"></span>
+    <span class="journey-book-cover">
+      <span class="journey-book-face">
+        <svg class="icon" focusable="false"><use href="#i-book"></use></svg>
+      </span>
+      <span class="journey-book-lining"></span>
+    </span>`;
+  const label = element('span', 'journey-book-label');
+  const labelTitle = element('strong', '', '招式卡册');
+  const labelAction = element('span', 'journey-book-action');
+  label.append(labelTitle, labelAction);
+  const chevron = element('span', 'journey-book-chevron');
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(model, label, chevron);
+  host.replaceChildren(toggle, panel);
+  setOpen(false, false);
+
+  function setOpen(next, animate = true) {
+    if (!next && panel.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    isOpen = next;
+    host.toggleAttribute('data-book-instant', !animate);
+    host.classList.toggle('is-open', isOpen);
+    toggle.setAttribute('aria-expanded', String(isOpen));
+    panel.inert = !isOpen;
+    panel.setAttribute('aria-hidden', String(!isOpen));
+    labelAction.textContent = isOpen ? '合上卡册' : '翻开卡册';
+    if (isOpen && onOpen) requestAnimationFrame(() => { if (isOpen) onOpen(); });
+  }
 
   function lessonTile({ lesson, record, index }, course) {
     const article = element('article', 'journey-training-card');
@@ -99,8 +140,12 @@ export function mountJourneyTraining(host, { lessonsByMode, cardArt, onPractice,
       content.append(empty);
     }
 
-    host.replaceChildren(content);
+    sheet.replaceChildren(content);
   }
 
-  return { render };
+  return {
+    render,
+    open: () => setOpen(true, false),
+    close: () => setOpen(false, false),
+  };
 }

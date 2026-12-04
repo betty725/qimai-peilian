@@ -1,0 +1,30 @@
+name: Import the verified Kanshan web update
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/qimai-web-import-20261204.yml]
+permissions:
+  contents: read
+jobs:
+  import-web:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify and apply the web update
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD^)" = '3b7819dfeaa1efa8c84bcb31ad6f7c58ff5d4038'
+          package="$RUNNER_TEMP/qimai-web-update.zip"
+          curl --fail --silent --show-error --max-time 90 --retry 2 --output "$package" \
+            'https://blanket-limiting-introduced-foot.trycloudflare.com/qimai-web-update.zip'
+          printf '%s  %s\n' 'e1c11311c78873b83e58fccef6e2d22671887ad9f42794bb7cd373b51eb366c5' "$package" | sha256sum --check --strict
+          python3 -m zipfile -e "$package" .
+          git add --all
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish Kanshan diary, health imports and practice updates'
+          git push origin HEAD:refs/heads/main
